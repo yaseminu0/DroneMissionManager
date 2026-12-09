@@ -1,0 +1,3 @@
+Uygulamayı çalıştırdıktan sonra şu iki ekran görüntüsünü bu klasöre kaydedin:
+  kontrol-paneli.png
+  iha-yonetimi.png

@@ -1,0 +1,39 @@
+namespace DroneMissionManager.Common;
+
+// Veritabanındaki değerler değiştirilmez; yalnızca ekranda Türkçeleri gösterilir.
+public static class DisplayText
+{
+    public static readonly IReadOnlyDictionary<string, string> DroneStatuses = new Dictionary<string, string>
+    {
+        ["Available"] = "Müsait",
+        ["In Mission"] = "Görevde",
+        ["Maintenance"] = "Bakımda"
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> MissionStatuses = new Dictionary<string, string>
+    {
+        ["Planned"] = "Planlandı (Beklemede)",
+        ["In Progress"] = "Devam Ediyor",
+        ["Completed"] = "Tamamlandı",
+        ["Cancelled"] = "İptal Edildi"
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> EventTypes = new Dictionary<string, string>
+    {
+        ["Information"] = "Bilgi",
+        ["Warning"] = "Uyarı",
+        ["Error"] = "Hata",
+        ["Status Change"] = "Durum Değişikliği",
+        ["System Event"] = "Sistem Olayı"
+    };
+
+    // Sözlükte olmayan eski değerler olduğu gibi gösterilir.
+    public static string Translate(IReadOnlyDictionary<string, string> map, string value) =>
+        map.TryGetValue(value, out string? text) ? text : value;
+
+    public static string Duration(double minutes)
+    {
+        TimeSpan span = TimeSpan.FromMinutes(Math.Round(minutes));
+        return $"{(int)span.TotalHours} saat {span.Minutes} dakika";
+    }
+}
