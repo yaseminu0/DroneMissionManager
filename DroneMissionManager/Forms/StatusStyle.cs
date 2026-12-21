@@ -1,6 +1,7 @@
 using DevExpress.XtraGrid.Views.Base;
 using DevExpress.XtraGrid.Views.Grid;
 using DroneMissionManager.Common;
+using DroneMissionManager.Services;
 
 namespace DroneMissionManager.Forms;
 
@@ -15,6 +16,17 @@ internal static class StatusStyle
         [DisplayText.DroneStatuses["Available"]] = StatusKind.Good,
         [DisplayText.DroneStatuses["In Mission"]] = StatusKind.Info,
         [DisplayText.DroneStatuses["Maintenance"]] = StatusKind.Warning,
+        [DisplayText.DroneStatuses["Maintenance Planned"]] = StatusKind.Neutral,
+        [DisplayText.DroneStatuses["Maintenance Test"]] = StatusKind.Info,
+        [DisplayText.DroneStatuses["Maintenance Completed"]] = StatusKind.Good,
+        [MissionTiming.Critical] = StatusKind.Critical,
+        [MissionTiming.High] = StatusKind.Warning,
+        [MissionTiming.Medium] = StatusKind.Info,
+        [MissionTiming.Low] = StatusKind.Good,
+        [FlightRow.Landed] = StatusKind.Good,
+        [FlightRow.InAir] = StatusKind.Info,
+        ["Etkin"] = StatusKind.Good,
+        ["Devre dışı"] = StatusKind.Critical,
         [DisplayText.MissionStatuses["Planned"]] = StatusKind.Neutral,
         [DisplayText.MissionStatuses["In Progress"]] = StatusKind.Info,
         [DisplayText.MissionStatuses["Completed"]] = StatusKind.Good,
@@ -60,10 +72,34 @@ internal static class StatusStyle
         _ => "○"
     };
 
+    // Yüzde hücresi: değer ve ince bir çubuk (batarya, plan ilerlemesi).
+    public static void DrawMeter(RowCellCustomDrawEventArgs e)
+    {
+        if (e.RowHandle < 0 || e.CellValue is not double value)
+            return;
+        e.Appearance.DrawBackground(e.Cache, e.Bounds);
+        bool battery = e.Column.FieldName == "Battery";
+        Color color = battery ? ColorOf(BatteryKind(value)) : UiTheme.Cyan;
+        int barWidth = Math.Max(10, e.Bounds.Width - UiKit.Scale(56));
+        Rectangle track = new(e.Bounds.X + 6, e.Bounds.Y + (e.Bounds.Height - 6) / 2, barWidth, 6);
+        e.Cache.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var path = Drawing.RoundedRectangle(track, 3))
+        using (SolidBrush brush = new(UiTheme.SurfaceDarkHover))
+            e.Cache.FillPath(brush, path);
+        Rectangle bar = track with { Width = Math.Max(6, (int)(track.Width * Math.Clamp(value, 0, 100) / 100)) };
+        using (var path = Drawing.RoundedRectangle(bar, 3))
+        using (SolidBrush brush = new(color))
+            e.Cache.FillPath(brush, path);
+        e.Cache.DrawString($"%{value:0}", AppFonts.Body(9F, FontStyle.Bold), e.Cache.GetSolidBrush(UiTheme.TextPrimaryDark),
+            new Rectangle(track.Right + 6, e.Bounds.Y, e.Bounds.Right - track.Right - 6, e.Bounds.Height),
+            new StringFormat { LineAlignment = StringAlignment.Center });
+        e.Handled = true;
+    }
+
     // Tablodaki durum hücresini renkli etiket olarak çizer.
     public static void DrawCell(object? sender, RowCellCustomDrawEventArgs e)
     {
-        if (e.RowHandle < 0 || string.IsNullOrEmpty(e.DisplayText))
+        if (e.RowHandle < 0 || string.IsNullOrEmpty(e.DisplayText) || e.DisplayText == MissionTiming.None)
             return;
 
         StatusKind kind = KindOf(e.DisplayText);

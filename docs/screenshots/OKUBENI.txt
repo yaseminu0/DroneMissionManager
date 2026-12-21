@@ -1,3 +1,2 @@
-Uygulamayı çalıştırdıktan sonra şu iki ekran görüntüsünü bu klasöre kaydedin:
-  kontrol-paneli.png
-  iha-yonetimi.png
+Bu klasördeki ekran görüntüleri uygulamanın şu anki sürümünden, örnek verilerle
+doldurulmuş bir test veritabanında alınmıştır (gerçek kayıtlar değildir).

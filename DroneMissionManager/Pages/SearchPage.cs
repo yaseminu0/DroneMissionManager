@@ -8,7 +8,7 @@ namespace DroneMissionManager.Pages
     // İHA, görev, uçuş ve günlüklerde tek kutudan arama.
     public sealed class SearchPage : XtraUserControl, IThemeAware
     {
-        private readonly TextEdit input = new() { Dock = DockStyle.Fill };
+        private readonly ButtonEdit input = new() { Dock = DockStyle.Fill };
         private readonly CardPanel results;
         private readonly DevExpress.XtraGrid.GridControl grid;
         private readonly DevExpress.XtraGrid.Views.Grid.GridView view;
@@ -24,8 +24,22 @@ namespace DroneMissionManager.Pages
             Dock = DockStyle.Fill;
             Padding = new Padding(16, 10, 16, 12);
 
-            input.Properties.NullValuePrompt = "Model, seri no, görev adı, konum, not veya olay yazın...";
+            input.Properties.NullValuePrompt = "Ara... (model, seri no, görev, konum, not veya olay)";
+            input.Properties.Buttons.Clear();
+            input.Properties.Buttons.Add(new DevExpress.XtraEditors.Controls.EditorButton(
+                DevExpress.XtraEditors.Controls.ButtonPredefines.Glyph) { IsLeft = true, Enabled = false });
+            input.Properties.Buttons.Add(new DevExpress.XtraEditors.Controls.EditorButton(
+                DevExpress.XtraEditors.Controls.ButtonPredefines.Clear) { ToolTip = "Temizle", Visible = false });
+            input.ButtonClick += (sender, e) =>
+            {
+                if (e.Button.Kind == DevExpress.XtraEditors.Controls.ButtonPredefines.Clear)
+                {
+                    input.Text = "";
+                    input.Focus();
+                }
+            };
             UiTheme.ConfigureInput(input);
+            input.Properties.Buttons[0].ImageOptions.SvgImage = AppIcons.Get(AppIcons.Search);
             input.Font = AppFonts.Body(12F);
             CardPanel searchCard = new("", input) { Dock = DockStyle.Top, Height = 64 };
             Panel gap = new() { Dock = DockStyle.Top, Height = 10 };
@@ -40,6 +54,15 @@ namespace DroneMissionManager.Pages
             view.Columns[nameof(SearchResult.Type)].MaxWidth = 90;
             view.Columns[nameof(SearchResult.Status)].Width = 90;
             view.Columns[nameof(SearchResult.Detail)].Width = 260;
+            // Sonuçlar türe göre gruplanır: İHA, Görev, Uçuş, Günlük.
+            view.Columns[nameof(SearchResult.Type)].GroupIndex = 0;
+            view.GroupFormat = "{1}  {2}";
+            view.GroupSummary.Add(DevExpress.Data.SummaryItemType.Count, nameof(SearchResult.Title), null, "· {0} kayıt");
+            view.OptionsBehavior.AutoExpandAllGroups = true;
+            view.OptionsView.ShowGroupedColumns = false;
+            view.GroupRowHeight = UiKit.Scale(34);
+            view.Appearance.GroupRow.Font = AppFonts.Heading(10.5F);
+            view.Appearance.GroupRow.Options.UseFont = true;
             view.RowClick += (sender, e) =>
             {
                 if (e.Clicks == 2 && view.GetRow(e.RowHandle) is SearchResult row)
@@ -55,7 +78,12 @@ namespace DroneMissionManager.Pages
             Controls.Add(gap);
             Controls.Add(searchCard);
 
-            input.EditValueChanged += (sender, e) => { delay.Stop(); delay.Start(); };
+            input.EditValueChanged += (sender, e) =>
+            {
+                input.Properties.Buttons[1].Visible = input.Text.Length > 0;
+                delay.Stop();
+                delay.Start();
+            };
             delay.Tick += (sender, e) => { delay.Stop(); Search(); };
             Load += (sender, e) =>
             {
@@ -66,7 +94,11 @@ namespace DroneMissionManager.Pages
             };
         }
 
-        void IThemeAware.ApplyTheme(bool dark) => BackColor = UiTheme.Workspace;
+        void IThemeAware.ApplyTheme(bool dark)
+        {
+            BackColor = UiTheme.Workspace;
+            input.Properties.Buttons[0].ImageOptions.SvgImage = AppIcons.Get(AppIcons.Search);
+        }
 
         private void Search()
         {
@@ -75,6 +107,7 @@ namespace DroneMissionManager.Pages
                 data ??= new SnapshotService().Load();
                 List<SearchResult> found = SearchService.Find(data, input.Text);
                 grid.DataSource = found;
+                view.ExpandAllGroups();
                 results.Title = found.Count == 0 ? "Sonuçlar" : $"Sonuçlar ({found.Count})";
                 emptyText.Text = string.IsNullOrWhiteSpace(input.Text)
                     ? "Aramaya başlamak için yukarıya yazın"

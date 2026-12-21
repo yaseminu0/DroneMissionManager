@@ -7,7 +7,17 @@ public static class DisplayText
     {
         ["Available"] = "Müsait",
         ["In Mission"] = "Görevde",
-        ["Maintenance"] = "Bakımda"
+        ["Maintenance Planned"] = "Bakım Planlandı",
+        ["Maintenance"] = "Bakımda",
+        ["Maintenance Test"] = "Test Aşamasında",
+        ["Maintenance Completed"] = "Bakımı Tamamlandı"
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> Roles = new Dictionary<string, string>
+    {
+        ["Admin"] = "Yönetici",
+        ["Operator"] = "Operatör",
+        ["Technician"] = "Teknisyen"
     };
 
     public static readonly IReadOnlyDictionary<string, string> MissionStatuses = new Dictionary<string, string>

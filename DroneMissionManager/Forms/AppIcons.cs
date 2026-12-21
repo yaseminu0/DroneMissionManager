@@ -1,66 +1,89 @@
-using DevExpress.Images;
 using DevExpress.Utils.Svg;
 using DroneMissionManager.Common;
 
 namespace DroneMissionManager.Forms;
 
-// DevExpress ile gelen vektörel (SVG) simgeler; her ekran ölçeğinde nettir.
+// Vektörel (SVG) simgeler; her ekran ölçeğinde nettir.
 internal static class AppIcons
 {
-    private const string Builder = "svgimages/icon%20builder/";
-    private const string Business = "svgimages/business%20objects/";
+    public const string Drone = "drone.svg";             // uygulamanın logosu
+    public const string DroneImage = "drone-image.svg";  // İHA kartlarındaki standart görsel
 
-    public const string Dashboard = Business + "bo_dashboard.svg";
-    public const string Drone = "drone.svg";             // uygulamaya özel simge
-    public const string DroneImage = "drone-image.svg";  // tüm İHA kartlarındaki standart görsel
-    public const string Mission = Business + "bo_task.svg";
-    public const string Flight = Business + "bo_scheduler.svg";
-    public const string FlightLog = Business + "bo_audit_changehistory.svg";
-    public const string Assistant = Builder + "actions_question.svg";
-    public const string Report = Business + "bo_report.svg";
-    public const string Settings = Builder + "actions_settings.svg";
-    public const string About = Builder + "actions_info.svg";
+    // İnce çizgili simgeler (LineIcons); rengi temaya göre üretilir.
+    public const string Dashboard = "dashboard";
+    public const string DroneLine = "drone";
+    public const string Mission = "mission";
+    public const string Flight = "flight";
+    public const string FlightLog = "log";
+    public const string Assistant = "assistant";
+    public const string Report = "report";
+    public const string Settings = "settings";
+    public const string About = "about";
+    public const string Maintenance = "maintenance";
+    public const string Search = "search";
+    public const string Monitor = "monitor";
+    public const string Users = "users";
+    public const string User = "user";
+    public const string Bell = "bell";
+    public const string Help = "help";
+    public const string Filter = "filter";
+    public const string Cards = "cards";
+    public const string Table = "table";
+    public const string Timeline = "timeline";
+    public const string Csv = "csv";
+    public const string Add = "add";
+    public const string Edit = "edit";
+    public const string Delete = "delete";
+    public const string Clear = "clear";
+    public const string Refresh = "refresh";
+    public const string Print = "print";
+    public const string Pdf = "pdf";
+    public const string Excel = "excel";
+    public const string ZoomIn = "zoomin";
+    public const string ZoomOut = "zoomout";
+    public const string Previous = "previous";
+    public const string Next = "next";
+    public const string Sidebar = "sidebar";
+    public const string Theme = "theme";
+    public const string Database = "database";
+    public const string Healthy = "healthy";
+    public const string Offline = "offline";
+    public const string Waiting = "wait";
+    public const string Duration = "clock";
+    public const string Gauge = "gauge";
+    public const string Key = "key";
+    public const string Eye = "eye";
+    public const string EyeOff = "eyeoff";
+    public const string SignOut = "signout";
+    public const string Send = "send";
+    public const string Copy = "copy";
+    public const string Target = "target";
+    public const string Map = "map";
+    public const string Shield = "shield";
+    public const string Battery = "battery";
+    public const string Calendar = "calendar";
+    public const string Pin = "pin";
+    public const string Check = "check";
+    public const string Lock = "lock";
+    public const string Globe = "globe";
 
-    public const string Maintenance = "maintenance.svg";
-    public const string Search = "svgimages/find/find.svg";
-    public const string Monitor = "svgimages/dashboards/gauges.svg";
-    public const string Bell = Builder + "actions_bell.svg";
-    public const string Help = "svgimages/outlook%20inspired/about.svg";
-    public const string Filter = "svgimages/dashboards/filterquery.svg";
-    public const string Cards = "svgimages/dashboards/cards.svg";
-    public const string Table = "svgimages/dashboards/grid.svg";
-    public const string Timeline = "svgimages/scheduling/timelineview.svg";
-    public const string Csv = "svgimages/export/exporttocsv.svg";
+    private static readonly Dictionary<(string, Color), SvgImage> Cache = new();
 
-    public const string Add = Builder + "actions_add.svg";
-    public const string Edit = Builder + "actions_edit.svg";
-    public const string Delete = Builder + "actions_trash.svg";
-    public const string Clear = Builder + "actions_clear.svg";
-    public const string Refresh = Builder + "actions_refresh.svg";
-    public const string Print = Builder + "actions_print.svg";
-    public const string Pdf = "svgimages/export/exporttopdf.svg";
-    public const string Excel = "svgimages/export/exporttoxlsx.svg";
-    public const string ZoomIn = "svgimages/diagramicons/zoomin.svg";
-    public const string ZoomOut = "svgimages/diagramicons/zoomout.svg";
-    public const string Previous = Builder + "actions_arrow1left.svg";
-    public const string Next = Builder + "actions_arrow1right.svg";
-    public const string Theme = "svgimages/diagramicons/colors.svg";
-    public const string Database = Builder + "actions_database.svg";
-    public const string Healthy = Builder + "actions_checkcircled.svg";
-    public const string Waiting = "svgimages/scheduling/time.svg";
-    public const string Duration = Builder + "actions_clock.svg";
+    // Varsayılan renk: koyu temada gümüş, açık temada lacivert.
+    public static SvgImage Get(string name) => Get(name, UiTheme.IconColor);
 
-    private static readonly Dictionary<string, SvgImage> Own = new();
-
-    public static SvgImage Get(string name)
+    public static SvgImage Get(string name, Color color)
     {
-        if (name.Contains('/'))
-            return ImageResourceCache.Default.GetSvgImage(name);   // DevExpress simgesi
-
-        if (!Own.TryGetValue(name, out SvgImage? image))
+        bool line = LineIcons.Shapes.ContainsKey(name);
+        if (!line)
+            color = Color.Empty;    // logo ve görseller kendi renkleriyle çizilir
+        if (!Cache.TryGetValue((name, color), out SvgImage? image))
         {
-            using MemoryStream stream = new(AppResources.Read(name));
-            Own[name] = image = SvgImage.FromStream(stream);
+            byte[] bytes = line
+                ? System.Text.Encoding.UTF8.GetBytes(LineIcons.Build(name, color))
+                : AppResources.Read(name);
+            using MemoryStream stream = new(bytes);
+            Cache[(name, color)] = image = SvgImage.FromStream(stream);
         }
         return image;
     }

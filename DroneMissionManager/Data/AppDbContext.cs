@@ -12,6 +12,8 @@ namespace DroneMissionManager.Data
         public DbSet<Flight> Flights { get; set; } = null!;
         public DbSet<FlightLog> FlightLogs { get; set; } = null!;
 
+        public DbSet<User> Users { get; set; } = null!;
+
         protected override void OnConfiguring(
             DbContextOptionsBuilder optionsBuilder)
         {
@@ -39,6 +41,10 @@ namespace DroneMissionManager.Data
             modelBuilder.Entity<Drone>()
                 .HasIndex(d => d.SerialNumber)
                 .IsUnique();
+
+            // Kullanıcı adı ve e-posta ile giriş yapılır; ikisi de benzersizdir.
+            modelBuilder.Entity<User>().HasIndex(u => u.Username).IsUnique();
+            modelBuilder.Entity<User>().HasIndex(u => u.Email).IsUnique();
 
             // Mission dates are stored without timezone.
             // DateTime Kind is normalized automatically.

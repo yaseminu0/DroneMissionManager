@@ -11,6 +11,13 @@ public interface IRow
 
 public sealed record DroneRow(int Id, string Model, string SerialNumber, double Battery, string Status) : IRow
 {
+    // İHA sayfasında uçuş kayıtlarından hesaplanır; raporlarda kullanılmaz.
+    public int FlightCount { get; init; }
+    public double FlightHours { get; init; }
+    public DateTime? LastFlight { get; init; }
+    public double? CleanLogPercent { get; init; }   // uyarı/hata olmayan günlük oranı
+    public string LastFlightText => LastFlight?.ToString("dd.MM.yyyy") ?? "Yok";
+
     public static DroneRow From(Drone d) => new(
         d.Id, d.Model, d.SerialNumber, d.BatteryLevel,
         DisplayText.Translate(DisplayText.DroneStatuses, d.Status));
@@ -23,7 +30,15 @@ public sealed record MissionRow(
     public static MissionRow From(Mission m) => new(
         m.Id, m.Name, m.Location, m.Drone?.DisplayName ?? "Atanmadı",
         m.PlannedStartDate, m.PlannedEndDate,
-        DisplayText.Translate(DisplayText.MissionStatuses, m.Status), m.Description);
+        DisplayText.Translate(DisplayText.MissionStatuses, m.Status), m.Description)
+    {
+        Priority = MissionTiming.Priority(m, DateTime.Now),
+        Elapsed = MissionTiming.ElapsedPercent(m, DateTime.Now)
+    };
+
+    // Plan tarihlerinden hesaplanır (bkz. MissionTiming).
+    public string Priority { get; init; } = MissionTiming.None;
+    public double? Elapsed { get; init; }
 }
 
 public sealed record FlightRow(
@@ -51,6 +66,14 @@ public sealed record LogRow(
 }
 
 public sealed record DurationRow(string Drone, int FlightCount, double TotalMinutes, string Total);
+
+public sealed record UserRow(
+    int Id, string Username, string FullName, string Email, string Role, string State, DateTime? LastLogin) : IRow
+{
+    public static UserRow From(User u) => new(
+        u.Id, u.Username, u.FullName, u.Email, DisplayText.Translate(DisplayText.Roles, u.Role),
+        u.IsActive ? "Etkin" : "Devre dışı", u.LastLoginAt?.ToLocalTime());
+}
 
 public sealed record ColumnSpec(string Field, string Caption, bool IsDate = false);
 

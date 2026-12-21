@@ -1,11 +1,14 @@
 using DroneMissionManager.Data;
 using DroneMissionManager.Models;
+using DroneMissionManager.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace DroneMissionManager.Repositories
 {
     public class FlightRepository : RepositoryBase<Flight>
     {
+        protected override AppArea Area => AppArea.Flights;
+
         protected override IQueryable<Flight> Query(AppDbContext db) =>
             db.Flights.Include(f => f.Drone).Include(f => f.Mission).OrderBy(f => f.Id);
 

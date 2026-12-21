@@ -18,7 +18,7 @@ public sealed class DroneCountAnswerer : IQuestionAnswerer
 
     public string Answer(Question q, DataSnapshot data)
     {
-        if (q.Has("bakim")) return $"Bakımda olan İHA sayısı: {Count(data, "Maintenance")}.";
+        if (q.Has("bakim")) return $"Bakımda olan İHA sayısı: {data.Drones.Count(d => d.IsInMaintenance)}.";
         if (q.Has("musait")) return $"Müsait İHA sayısı: {Count(data, "Available")}.";
         if (q.Has("gorevde")) return $"Görevde olan İHA sayısı: {Count(data, "In Mission")}.";
         if (q.Has("aktif")) return $"Aktif (bakımda olmayan) İHA sayısı: {Statistics.ActiveDrones(data)}.";
@@ -26,6 +26,28 @@ public sealed class DroneCountAnswerer : IQuestionAnswerer
     }
 
     private static int Count(DataSnapshot data, string status) => data.Drones.Count(d => d.Status == status);
+}
+
+// "Kaç görev tamamlanmadı?", "Tamamlanmayan görevler hangileri?"
+public sealed class IncompleteMissionAnswerer : IQuestionAnswerer
+{
+    private static readonly string[] Verbs = { "tamamlan", "bitm", "bitiril" };
+
+    public bool CanAnswer(Question q) =>
+        q.Has("gorev") && q.IsNegated && q.Has(Verbs) && q.HasOnly("gorev", "tamamlan", "bitm", "bitiril", "henuz", "hala");
+
+    public string Answer(Question q, DataSnapshot data)
+    {
+        List<Mission> found = data.Missions.Where(m => m.Status != "Completed").ToList();
+        if (found.Count == 0)
+            return data.Missions.Count == 0 ? "Sistemde kayıtlı görev bulunmuyor." : "Bütün görevler tamamlandı.";
+
+        var groups = Statistics.CountByStatus(found.Select(m => m.Status), DisplayText.MissionStatuses);
+        return $"Tamamlanmayan görev sayısı: {found.Count}\r\n" +
+               string.Join("\r\n", groups.Select(g => $"- {g.Key}: {g.Value}")) + "\r\n\r\nGörevler:\r\n" +
+               string.Join("\r\n", found.Take(10).Select(m =>
+                   $"- {m.Name} ({m.Location}): {DisplayText.Translate(DisplayText.MissionStatuses, m.Status)}"));
+    }
 }
 
 public sealed class MissionByStatusAnswerer : IQuestionAnswerer

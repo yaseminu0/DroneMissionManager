@@ -4,7 +4,7 @@ public sealed class VerifiedAnswerService
 {
     private readonly List<IQuestionAnswerer> answerers = new()
     {
-        new DroneCountAnswerer(), new MissionByStatusAnswerer(), new MissionSummaryAnswerer(),
+        new DroneCountAnswerer(), new IncompleteMissionAnswerer(), new MissionByStatusAnswerer(), new MissionSummaryAnswerer(),
         new LatestMissionAnswerer(), new FlightDurationAnswerer(), new RecentFlightsAnswerer(),
         new FlightCountAnswerer(), new WarningLogAnswerer(), new LogCountAnswerer()
     };

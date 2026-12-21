@@ -15,7 +15,10 @@ namespace DroneMissionManager.Services
             text.AppendLine($"İHA: {data.Drones.Count}, aktif: {Statistics.ActiveDrones(data)}");
             text.AppendLine($"Görev: {data.Missions.Count}, " +
                 $"tamamlanan: {Statistics.MissionsWithStatus(data, "Completed")}, " +
-                $"bekleyen: {Statistics.MissionsWithStatus(data, "Planned")}");
+                $"tamamlanmayan: {Statistics.IncompleteMissions(data)} " +
+                $"(bekleyen: {Statistics.MissionsWithStatus(data, "Planned")}, " +
+                $"devam eden: {Statistics.MissionsWithStatus(data, "In Progress")}, " +
+                $"iptal edilen: {Statistics.MissionsWithStatus(data, "Cancelled")})");
             text.AppendLine($"Uçuş: {data.Flights.Count}, toplam süre: " +
                 DisplayText.Duration(Statistics.TotalFlightMinutes(data)));
             text.AppendLine($"Günlük: {data.Logs.Count}, uyarı: {data.Logs.Count(l => l.EventType == "Warning")}, " +

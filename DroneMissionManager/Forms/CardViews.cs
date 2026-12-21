@@ -90,65 +90,82 @@ internal static class CardViews
     }
 }
 
-// İHA galerisinin kartı.
+// İHA galerisinin kartı: durum, kayıtlı batarya ve sorunsuz günlük oranı halkaları.
 internal static class DroneCards
 {
     private const string Body = """
         <div class='cell'><div class='drone' id='card'>
-          <div class='photo'><img src='drone' width='190' height='104'></div>
-          <div class='info'>
-            <div class='title name'>${Model}</div>
-            <div class='muted'>${SerialNumber}</div>
-            <div class='row between' style='margin-top: 10px;'>
-              <div class='badge' id='status'>${StatusText}</div>
-              <div>${BatteryText}</div>
-            </div>
-            <div class='track' id='battery' style='margin-top: 10px;'></div>
+          <div class='row between'>
+            <div class='head'><div class='title name'>${Model}</div><div class='muted name'>${SerialNumber}</div></div>
+            <img src='drone' width='64' height='36'>
+          </div>
+          <div class='row' style='margin-top: 6px;'><div class='badge' id='status'>${StatusText}</div></div>
+          <div class='rings'><img src='${BatteryRing}' class='ring'><img src='${HealthRing}' class='ring'></div>
+          <div class='foot'>
+            <div class='kv'><div class='muted'>Uçuş</div><div class='val'>${FlightCount}</div></div>
+            <div class='kv'><div class='muted'>Toplam</div><div class='val'>${HoursText}</div></div>
+            <div class='kv'><div class='muted'>Son uçuş</div><div class='val'>${LastFlightText}</div></div>
           </div>
         </div></div>
         """;
 
     private const string Styles = """
         .cell { width: 100%; height: 100%; display: flex; flex-direction: row; }
-        .drone { flex-grow: 1; margin: 1px 3px 3px 1px; display: flex; flex-direction: column; background-color: %raised%; border: 1px solid %border%; border-radius: 12px; font-size: 13px; color: %text%; }
+        .drone { flex-grow: 1; margin: 1px 3px 3px 1px; padding: 12px 14px; display: flex; flex-direction: column; background-color: %raised%; border: 1px solid %border%; border-radius: 14px; font-size: 13px; color: %text%; }
         .drone:hover { border: 1px solid %info%; }
         .normal { background-color: %raised%; }
         .selected { border: 1px solid %info%; background-color: %selected%; }
-        .photo { height: 116px; display: flex; justify-content: center; align-items: center; background-color: %hover%; border-radius: 11px 11px 0px 0px; }
-        .info { padding: 12px 14px; display: flex; flex-direction: column; }
+        .head { display: flex; flex-direction: column; flex-grow: 1; overflow: hidden; }
         .name { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+        .rings { display: flex; flex-direction: row; justify-content: space-around; margin-top: 8px; }
+        .ring { width: 92px; height: 92px; }
+        .foot { display: flex; flex-direction: row; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid %border%; }
+        .kv { display: flex; flex-direction: column; }
+        .val { font-weight: bold; margin-top: 2px; }
         """;
 
     public static TileView CreateGallery(GridControl grid)
     {
         TileView view = CardViews.Create(grid, nameof(DroneRow.Model), nameof(DroneRow.SerialNumber),
-            nameof(DroneRow.Battery), nameof(DroneRow.Status));
-        AddStatusFields(view);
-        view.OptionsTiles.ItemSize = UiKit.Scale(236, 232);
-        view.OptionsTiles.HorizontalContentAlignment = HorzAlignment.Near;
-        view.OptionsFind.AlwaysVisible = true;
-        view.OptionsFind.FindNullPrompt = "İHA ara...";
-        ApplyTheme(view);
-        return view;
-    }
-
-    private static void AddStatusFields(TileView view)
-    {
+            nameof(DroneRow.Battery), nameof(DroneRow.Status), nameof(DroneRow.FlightCount), nameof(DroneRow.LastFlightText));
         CardViews.AddComputed<DroneRow>(view, "StatusText",
             row => $"{StatusStyle.SymbolOf(StatusStyle.KindOf(row.Status))} {row.Status}");
-        CardViews.AddComputed<DroneRow>(view, "BatteryText", row => $"Batarya %{row.Battery:0}");
+        CardViews.AddComputed<DroneRow>(view, "HoursText", row => $"{row.FlightHours:0.#} sa");
+        AddRing(view, "BatteryRing", row => RingImage.Get(row.Battery,
+            StatusStyle.ColorOf(StatusStyle.BatteryKind(row.Battery)), "Batarya", UiKit.Scale(92)));
+        AddRing(view, "HealthRing", row => RingImage.Get(row.CleanLogPercent, UiTheme.Cyan, "Sorunsuz", UiKit.Scale(92)));
         CardViews.OnItem<DroneRow>(view, (card, row) =>
-        {
-            card.FindElementById("status").ClassName = $"badge {StatusStyle.KindOf(row.Status)}";
-            CardViews.SetBattery(card, row.Battery);
-        });
+            card.FindElementById("status").ClassName = $"badge {StatusStyle.KindOf(row.Status)}");
 
         SvgImageCollection images = new();
         images.Add("drone", AppIcons.Get(AppIcons.DroneImage));
         view.HtmlImages = images;
+        view.OptionsTiles.Orientation = Orientation.Horizontal;    // tek sıra, yatay kaydırma
+        view.OptionsTiles.RowCount = 1;
+        view.OptionsTiles.ItemSize = UiKit.Scale(278, 236);
+        view.OptionsTiles.HorizontalContentAlignment = HorzAlignment.Near;
+        view.OptionsTiles.VerticalContentAlignment = VertAlignment.Top;
+        ApplyTheme(view);
+        return view;
     }
 
-    public static void ApplyTheme(TileView view) => CardViews.SetTemplate(view, Body, Styles);
+    private static void AddRing(TileView view, string name, Func<DroneRow, Image> image)
+    {
+        var column = view.Columns.AddField(name);
+        column.UnboundDataType = typeof(Image);
+        column.Visible = true;
+        view.CustomUnboundColumnData += (sender, e) =>
+        {
+            if (e.IsGetData && e.Column == column && e.Row is DroneRow row)
+                e.Value = image(row);
+        };
+    }
+
+    public static void ApplyTheme(TileView view)
+    {
+        CardViews.SetTemplate(view, Body, Styles);
+        view.RefreshData();      // halkalar yeni tema renkleriyle yeniden çizilir
+    }
 }
 
 // Uçuş günlüklerinin zaman çizelgesi.
@@ -198,6 +215,60 @@ internal static class LogCards
         view.OptionsTiles.IndentBetweenItems = 0;
         view.OptionsFind.AlwaysVisible = true;
         view.OptionsFind.FindNullPrompt = "Günlüklerde ara...";
+        ApplyTheme(view);
+        return view;
+    }
+
+    public static void ApplyTheme(TileView view) => CardViews.SetTemplate(view, Body, Styles);
+}
+
+// Uçuş kayıtlarının yatay zaman şeridi: her uçuş bir kart, kartın altında süresi.
+internal static class FlightTrack
+{
+    private const string Body = """
+        <div class='cell'><div class='flight' id='card'>
+          <div class='row between'><div class='title' style='font-size: 14px;'>${TimeRange}</div><div class='muted'>${Number}</div></div>
+          <div class='name' style='margin-top: 4px;'>${Drone}</div>
+          <div class='muted name'>${Mission}</div>
+          <div class='rail'><div class='dot' id='a'></div><div class='line' id='line'></div><div class='dot' id='b'></div></div>
+          <div class='row between'><div class='badge' id='state'>${DurationText}</div><div class='muted'>${DayText}</div></div>
+        </div></div>
+        """;
+
+    private const string Styles = """
+        .cell { width: 100%; height: 100%; display: flex; flex-direction: row; }
+        .flight { flex-grow: 1; margin: 1px 3px 3px 1px; padding: 10px 12px; display: flex; flex-direction: column; background-color: %raised%; border: 1px solid %border%; border-radius: 12px; font-size: 13px; color: %text%; }
+        .flight:hover { border: 1px solid %info%; }
+        .normal { background-color: %raised%; }
+        .selected { border: 1px solid %info%; background-color: %selected%; }
+        .name { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+        .rail { display: flex; flex-direction: row; align-items: center; margin: 8px 0px; }
+        .dot { width: 10px; height: 10px; min-width: 10px; border-radius: 5px; }
+        .line { height: 4px; flex-grow: 1; border-radius: 2px; margin: 0px 4px; }
+        """;
+
+    public static TileView Create(GridControl grid)
+    {
+        TileView view = CardViews.Create(grid, nameof(FlightRow.Id), nameof(FlightRow.Drone), nameof(FlightRow.Mission),
+            nameof(FlightRow.Takeoff), nameof(FlightRow.Landing), nameof(FlightRow.Minutes));
+        CardViews.AddComputed<FlightRow>(view, "TimeRange",
+            row => $"{row.Takeoff:HH:mm} - {(row.Landing is DateTime end ? end.ToString("HH:mm") : "sürüyor")}");
+        CardViews.AddComputed<FlightRow>(view, "DurationText",
+            row => row.Landing == null ? "● İniş bekliyor" : $"{row.Minutes:0} dk");
+        CardViews.AddComputed<FlightRow>(view, "DayText", row => $"{row.Takeoff:dd.MM.yyyy}");
+        CardViews.AddComputed<FlightRow>(view, "Number", row => $"Uçuş {row.Id}");
+        CardViews.OnItem<FlightRow>(view, (card, row) =>
+        {
+            StatusKind kind = row.Landing == null ? StatusKind.Info : StatusKind.Good;
+            card.FindElementById("state").ClassName = $"badge {kind}";
+            card.FindElementById("line").ClassName = $"line bar{kind}";
+            card.FindElementById("a").ClassName = $"dot bar{kind}";
+            card.FindElementById("b").ClassName = row.Landing == null ? "dot barNeutral" : $"dot bar{kind}";
+        });
+        view.OptionsTiles.Orientation = Orientation.Horizontal;
+        view.OptionsTiles.RowCount = 1;
+        view.OptionsTiles.ItemSize = UiKit.Scale(210, 142);
+        view.SortInfo.Add(view.Columns[nameof(FlightRow.Takeoff)], DevExpress.Data.ColumnSortOrder.Descending);
         ApplyTheme(view);
         return view;
     }

@@ -14,6 +14,9 @@ namespace DroneMissionManager.Models
         public DateTime CreatedAt { get; set; } = DateTime.Now;
 
         public bool IsError { get; set; }
+
+        // Yanıtın nereden geldiği: veritabanı hesabı veya model yorumu.
+        public string Source { get; set; } = "";
     }
 }
 

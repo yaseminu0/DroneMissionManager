@@ -41,6 +41,9 @@ namespace DroneMissionManager.Models
 
         public string Status { get; set; } = "Available";
 
+        // Bakımda veya test aşamasında olan İHA uçamaz.
+        public bool IsInMaintenance => Status is "Maintenance" or "Maintenance Test";
+
         public Drone()
         {
         }

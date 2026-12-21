@@ -48,7 +48,7 @@ internal sealed class DetailPanel : CardPanel
         "<div class='page'><div class='title'>Kayıt seçilmedi</div>" +
         $"<div class='muted' style='margin-top: 8px;'>{Html.Text(emptyHint)}</div></div>";
 
-    private static string Build(RecordDetail detail)
+    public static string Build(RecordDetail detail)
     {
         StringBuilder html = new("<div class='page'>");
         html.Append($"<div class='big'>{Html.Text(detail.Title)}</div>");

@@ -1,8 +1,12 @@
 using DevExpress.XtraEditors;
+using DevExpress.XtraGrid;
+using DevExpress.XtraGrid.Views.Tile;
 using DroneMissionManager.Common;
 using DroneMissionManager.Models;
 using DroneMissionManager.Repositories;
+using DroneMissionManager.Security;
 using DroneMissionManager.Services;
+using DroneMissionManager.Services.Reports;
 
 namespace DroneMissionManager.Forms
 {
@@ -15,23 +19,62 @@ namespace DroneMissionManager.Forms
         private readonly DateEdit takeoff = UiKit.CreateDateTime();
         private readonly DateEdit landing = UiKit.CreateDateTime();
         private readonly MemoEdit notes = new();
+        private readonly GridControl trackGrid = new() { Dock = DockStyle.Fill };
+        private readonly TileView track;
 
         public FlightForm() : base(new FlightRepository())
         {
-            AddField("İHA", drone);
-            AddField("Görev", mission);
-            AddField("Kalkış", takeoff);
-            AddField("İniş", landing);
-            AddField("Notlar", notes);
+            const string Flight = "Uçuş Bilgileri";
+            AddField(Flight, "İHA", drone);
+            AddField(Flight, "Görev", mission);
+            AddField(Flight, "Kalkış Zamanı", takeoff);
+            AddField(Flight, "İniş Zamanı (uçuş sürüyorsa boş)", landing);
+            AddField(Flight, "Notlar", notes);
+            track = FlightTrack.Create(trackGrid);
+            trackGrid.MainView = track;
             Build();
+            AttachView(track);
         }
+
+        protected override AppArea Area => AppArea.Flights;
+        protected override Report ExportReport => new FlightHistoryReport();
+
+        protected override IEnumerable<FilterPill<FlightRow>> Pills => new FilterPill<FlightRow>[]
+        {
+            new("Bugün", row => row.Takeoff.Date == DateTime.Today),
+            new("Son 7 Gün", row => row.Takeoff >= DateTime.Today.AddDays(-6)),
+            new("Bu Ay", row => row.Takeoff.Year == DateTime.Today.Year && row.Takeoff.Month == DateTime.Today.Month),
+            new("İniş Bekleyen", row => row.Landing == null, StatusKind.Info)
+        };
+
+        protected override IEnumerable<ColumnSpec> ColumnSpecs => new ColumnSpec[]
+        {
+            new(nameof(FlightRow.Id), "Uçuş No"), new(nameof(FlightRow.Drone), "İHA"),
+            new(nameof(FlightRow.Mission), "Görev"), new(nameof(FlightRow.Takeoff), "Kalkış", true),
+            new(nameof(FlightRow.Landing), "İniş", true), new(nameof(FlightRow.Minutes), "Süre (dk)"),
+            new(nameof(FlightRow.State), "Durum"), new(nameof(FlightRow.Notes), "Notlar")
+        };
+
+        // Üstte uçuşların zaman şeridi, altta tablo.
+        protected override Control BuildWorkspace(Control list)
+        {
+            CardPanel trackCard = new("Uçuş Zaman Şeridi", trackGrid, padding: 8)
+                { Dock = DockStyle.Top, Height = UiKit.Scale(206), Note = "En yeni uçuş solda · süreler kayıtlardan" };
+            Panel gap = new() { Dock = DockStyle.Top, Height = 10 };
+            Panel workspace = new() { Dock = DockStyle.Fill };
+            workspace.Controls.Add(list);
+            workspace.Controls.Add(gap);
+            workspace.Controls.Add(trackCard);
+            workspace.Resize += (sender, e) => trackCard.Visible = gap.Visible = workspace.Height >= UiKit.Scale(500);
+            return workspace;
+        }
+
+        protected override void OnThemeChanged() => FlightTrack.ApplyTheme(track);
 
         protected override EntityText Info => new("Uçuş",
             "İHA ve kalkış zamanı zorunludur. Uçuş sürüyorsa iniş alanını boş bırakın.\n\n" +
             "Süre, kalkış ve iniş zamanlarından hesaplanır.",
             AppIcons.Flight, "Ayrıntıları görmek için tablodan bir uçuş seçin.");
-
-        protected override int EditorHeight => 560;
 
         protected override FilterSpec? Filter => new("İniş durumu", nameof(FlightRow.State),
             new[] { FlightRow.Landed, FlightRow.InAir }, nameof(FlightRow.Takeoff));
@@ -39,9 +82,9 @@ namespace DroneMissionManager.Forms
         protected override RecordDetail Describe(Flight flight)
         {
             FlightRow row = FlightRow.From(flight);
-            return new($"Uçuş #{row.Id}", row.Drone, "", new[]
+            return new($"Uçuş #{row.Id}", row.Drone, row.State, new[]
             {
-                ("İniş durumu", row.State), ("Görev", row.Mission),
+                ("Görev", row.Mission),
                 ("Kalkış", $"{row.Takeoff:dd.MM.yyyy HH:mm}"),
                 ("İniş", row.Landing?.ToString("dd.MM.yyyy HH:mm") ?? "Girilmedi"),
                 ("Süre", row.Landing == null ? "İnişten sonra hesaplanır" : DisplayText.Duration(row.Minutes)),
@@ -49,7 +92,6 @@ namespace DroneMissionManager.Forms
             });
         }
 
-        protected override IEnumerable<ColumnSpec> ColumnSpecs => Columns.Flights;
         protected override FlightRow ToRow(Flight entity) => FlightRow.From(entity);
 
         protected override void LoadChoices()

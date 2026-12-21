@@ -3,7 +3,9 @@ using DevExpress.XtraGrid.Views.Tile;
 using DroneMissionManager.Common;
 using DroneMissionManager.Models;
 using DroneMissionManager.Repositories;
+using DroneMissionManager.Security;
 using DroneMissionManager.Services;
+using DroneMissionManager.Services.Reports;
 
 namespace DroneMissionManager.Forms
 {
@@ -18,10 +20,11 @@ namespace DroneMissionManager.Forms
 
         public FlightLogForm() : base(new FlightLogRepository())
         {
-            AddField("Uçuş", flight);
-            AddField("Olay Türü", eventType);
-            AddField("Kayıt Tarihi", recordedAt);
-            AddField("Açıklama", message);
+            const string Log = "Olay Bilgileri";
+            AddField(Log, "Uçuş", flight);
+            AddField(Log, "Olay Türü", eventType);
+            AddField(Log, "Kayıt Tarihi", recordedAt);
+            AddField(Log, "Açıklama", message);
 
             AddCommand(new("Görünüm", "Zaman Çizelgesi", AppIcons.Timeline, () => ShowView(chronological: true))
                 { Hint = "Olayları oluş sırasıyla gösterir." });
@@ -30,8 +33,6 @@ namespace DroneMissionManager.Forms
             Build();
 
             timeline = LogCards.CreateTimeline(Grid);
-            timeline.ItemClick += (sender, e) => SelectRow(timeline.GetRow(e.Item.RowHandle));
-            timeline.ItemDoubleClick += (sender, e) => OpenEditor(isNew: false);
             AttachView(timeline);
             Grid.MainView = timeline;
         }
@@ -39,6 +40,13 @@ namespace DroneMissionManager.Forms
         protected override EntityText Info => new("Günlük Kaydı",
             "Uçuş, olay türü ve açıklama zorunludur.\n\nKayıtlar elle girilir; İHA'dan otomatik okunmaz.",
             AppIcons.FlightLog, "Ayrıntıları görmek için bir olaya tıklayın.");
+
+        protected override AppArea Area => AppArea.FlightLogs;
+        protected override Report ExportReport => new FlightLogReport();
+
+        protected override IEnumerable<FilterPill<LogRow>> Pills => new[] { "Information", "Warning", "Error" }
+            .Select(code => DisplayText.EventTypes[code])
+            .Select(name => new FilterPill<LogRow>(name, row => row.EventType == name, StatusStyle.KindOf(name)));
 
         protected override FilterSpec? Filter => new("Olay türü", nameof(LogRow.EventType),
             DisplayText.EventTypes.Values, nameof(LogRow.RecordedAt));

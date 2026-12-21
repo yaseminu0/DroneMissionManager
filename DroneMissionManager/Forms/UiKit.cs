@@ -51,8 +51,10 @@ internal static class UiKit
         SetColumns(view, columns);
         view.CustomDrawCell += (sender, e) =>
         {
-            if (e.Column.FieldName is "Status" or "EventType")
+            if (e.Column.FieldName is "Status" or "EventType" or "State" or "Priority")
                 StatusStyle.DrawCell(sender, e);
+            else if (e.Column.FieldName is "Battery" or "Elapsed")
+                StatusStyle.DrawMeter(e);
         };
         return (grid, view);
     }
@@ -66,7 +68,11 @@ internal static class UiKit
             var column = view.Columns.AddVisible(spec.Field, spec.Caption);
 
             column.MinWidth = Scale(48);
-            if (spec.Field is "Status" or "EventType")
+            if (spec.Field is "Name" or "Drone" or "Location" or "Mission" or "Model" or "FullName" or "Message" or "Title" or "Email" or "Role")
+                column.MinWidth = Scale(120);   // adlar üç harfe inmesin
+            if (spec.Field == "Id")
+                column.MaxWidth = Scale(64);
+            if (spec.Field is "Status" or "EventType" or "State" or "Priority")
                 column.MinWidth = Scale(118);   // durum etiketi okunabilsin
             if (spec.IsDate)
             {

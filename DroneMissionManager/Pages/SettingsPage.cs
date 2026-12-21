@@ -1,25 +1,22 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Text;
 using DevExpress.XtraEditors;
-using DevExpress.XtraGrid;
 using DroneMissionManager.Forms;
-using DroneMissionManager.Services;
 using DroneMissionManager.Services.Health;
 
 namespace DroneMissionManager.Pages
 {
-    // Tema seçimi, sistem bileşenlerinin durumu ve bağlantı bilgisi.
+    // Tema seçimi (iki önizleme kartı) ve sistem bileşenlerinin gerçek durumu.
     public sealed class SettingsPage : XtraUserControl, ICommandPage, IThemeAware
     {
-        private readonly List<IHealthCheck> checks = new()
-        {
-            new DatabaseHealthCheck(),
-            new OllamaServiceCheck(),
-            new OllamaModelCheck()
-        };
-
-        private readonly GridControl grid;
-        private readonly SimpleButton darkButton;
-        private readonly SimpleButton lightButton;
-        private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
+        private readonly ThemePreview darkCard;
+        private readonly ThemePreview lightCard;
+        private readonly HtmlView database = new();
+        private readonly HtmlView assistant = new();
+        private readonly HtmlView security = new();
+        private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
+        private (HealthResult Result, long Milliseconds)? db, service, model;
         private bool busy;
 
         public SettingsPage(Action<bool> setTheme)
@@ -36,35 +33,33 @@ namespace DroneMissionManager.Pages
                 }
             };
 
-            darkButton = UiKit.CreateButton("Koyu Tema", () => setTheme(true));
-            lightButton = UiKit.CreateButton("Açık Tema", () => setTheme(false));
+            darkCard = new ThemePreview(true, "Dark Command Navy", "Koyu lacivert komuta görünümü") { Dock = DockStyle.Fill };
+            lightCard = new ThemePreview(false, "Light Silver Command", "Açık gümüş ofis görünümü") { Dock = DockStyle.Fill };
+            darkCard.Click += (sender, e) => setTheme(true);
+            lightCard.Click += (sender, e) => setTheme(false);
+            TableLayoutPanel previews = new() { ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
+            previews.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            previews.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            previews.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            darkCard.Margin = new Padding(0, 4, 8, 0);
+            lightCard.Margin = new Padding(8, 4, 0, 0);
+            previews.Controls.Add(darkCard, 0, 0);
+            previews.Controls.Add(lightCard, 1, 0);
 
-            (grid, var view) = UiKit.CreateGrid(new[]
-            {
-                new ColumnSpec(nameof(HealthResult.Component), "Bileşen"),
-                new ColumnSpec(nameof(HealthResult.Status), "Durum"),
-                new ColumnSpec(nameof(HealthResult.Message), "Açıklama")
-            }, searchable: false);
-            view.RowHeight = 46;
-            view.Columns[nameof(HealthResult.Status)].Width = 60;
-
-            HtmlView database = new();
-            database.Show(() => "<div class='page'><div>" +
-                Html.Field("Veritabanı", "PostgreSQL") +
-                Html.Field("Bağlantı kaynağı", "DRONE_DB_CONNECTION ortam değişkeni") +
-                Html.Field("Parola", "Uygulama dosyalarında saklanmaz") + "</div></div>");
-
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, UiKit.Scale(184)));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.Controls.Add(CreateThemeCard(), 0, 0);
-            layout.Controls.Add(new CardPanel("Bağlantı Bilgisi", database) { Margin = new Padding(5) }, 1, 0);
-            CardPanel status = new("Sistem Durumu", grid) { Margin = new Padding(5) };
-            layout.Controls.Add(status, 0, 1);
-            layout.SetColumnSpan(status, 2);
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            CardPanel theme = new("Görünüm", previews) { Margin = new Padding(5), Note = "Kartı tıklayın · bu bilgisayarda hatırlanır" };
+            layout.Controls.Add(theme, 0, 0);
+            layout.SetColumnSpan(theme, 3);
+            layout.Controls.Add(new CardPanel("PostgreSQL Veritabanı", database) { Margin = new Padding(5) }, 0, 1);
+            layout.Controls.Add(new CardPanel("Yapay Zekâ (Ollama)", assistant) { Margin = new Padding(5) }, 1, 1);
+            layout.Controls.Add(new CardPanel("Güvenlik", security) { Margin = new Padding(5) }, 2, 1);
             Controls.Add(layout);
 
+            ShowCards();
             ApplyTheme(UiTheme.IsDark);
             Load += async (sender, e) => await RefreshStatusAsync();
         }
@@ -77,44 +72,181 @@ namespace DroneMissionManager.Pages
         private void ApplyTheme(bool dark)
         {
             BackColor = layout.BackColor = UiTheme.Workspace;
-            UiTheme.ConfigureButton(darkButton, dark ? "primary" : "secondary");
-            UiTheme.ConfigureButton(lightButton, dark ? "secondary" : "primary");
+            darkCard.Invalidate();
+            lightCard.Invalidate();
+            ShowCards();
         }
 
-        private CardPanel CreateThemeCard()
+        // Her denetim gerçekten çalıştırılır ve süresi ölçülür.
+        private static async Task<(HealthResult, long)> Measure(IHealthCheck check, CancellationToken token)
         {
-            TableLayoutPanel buttons = new() { ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
-            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            foreach (SimpleButton button in new[] { darkButton, lightButton })
-            {
-                button.Dock = DockStyle.Top;
-                button.Height = 56;
-                button.Margin = new Padding(3, 12, 3, 0);
-                buttons.Controls.Add(button);
-            }
-            return new CardPanel("Görünüm", buttons) { Margin = new Padding(5), Note = "Bu bilgisayarda hatırlanır" };
+            Stopwatch watch = Stopwatch.StartNew();
+            HealthResult result = await check.CheckAsync(token);
+            return (result, watch.ElapsedMilliseconds);
         }
 
         private async Task RefreshStatusAsync()
         {
             SetBusy(true);
+            db = service = model = null;
+            ShowCards();
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-            HealthResult[] results = await Task.WhenAll(
-                checks.Select(check => check.CheckAsync(timeout.Token)));
-
-            // Kullanıcı beklerken başka sayfaya geçmiş olabilir.
+            var results = await Task.WhenAll(
+                Measure(new DatabaseHealthCheck(), timeout.Token),
+                Measure(new OllamaServiceCheck(), timeout.Token),
+                Measure(new OllamaModelCheck(), timeout.Token));
             if (IsDisposed)
-                return;
-
-            grid.DataSource = results.ToList();
+                return;     // kullanıcı beklerken başka sayfaya geçmiş olabilir
+            (db, service, model) = (results[0], results[1], results[2]);
+            ShowCards();
             SetBusy(false);
+        }
+
+        private void ShowCards()
+        {
+            database.Show(() => Card(db, "Bağlantı", new[]
+            {
+                ("Sunucu", DatabaseHealthCheck.Endpoint ?? "Tanımlı değil"),
+                ("Bağlantı kaynağı", "DRONE_DB_CONNECTION"),
+                ("Erişim", "EF Core 10 · Npgsql")
+            }));
+            assistant.Show(() =>
+            {
+                StringBuilder html = new(Card(service, "Ollama hizmeti", new[]
+                {
+                    ("Adres", "localhost:11434"),
+                    ("Model", "qwen2.5:3b")
+                }, close: false));
+                html.Append(Status(model, "Model durumu"));
+                return html.Append("</div>").ToString();
+            });
+            security.Show(() => "<div class='page'>" +
+                Html.Field("Oturum", Security.UserSession.Current?.DisplayName ?? "—") +
+                Html.Field("Rol", Security.UserSession.Current == null ? "—"
+                    : Common.DisplayText.Translate(Common.DisplayText.Roles, Security.UserSession.Current.Role)) +
+                Html.Field("Parola saklama", "PBKDF2-SHA256 · tuzlu") +
+                Html.Field("Hatalı giriş", "5 denemede 30 sn bekleme") +
+                Html.Field("Yetki denetimi", "Ekranda ve veri katmanında") + "</div>");
+        }
+
+        private static string Card((HealthResult Result, long Milliseconds)? check, string title,
+            (string, string)[] fields, bool close = true)
+        {
+            StringBuilder html = new("<div class='page'>");
+            html.Append(Status(check, title));
+            foreach (var (label, value) in fields)
+                html.Append(Html.Field(label, value));
+            return close ? html.Append("</div>").ToString() : html.ToString();
+        }
+
+        private static string Status((HealthResult Result, long Milliseconds)? check, string title)
+        {
+            if (check is not var (result, ms))
+                return $"<div class='field'><div class='label'>{Html.Text(title)}</div>{Html.Badge("Denetleniyor", StatusKind.Neutral)}</div>";
+            return $"<div class='field'><div class='label'>{Html.Text(title)}</div>" +
+                   Html.Badge(result.IsHealthy ? $"Çalışıyor · {ms} ms" : "Bağlantı yok", result.IsHealthy ? StatusKind.Good : StatusKind.Critical) +
+                   "</div>" + (result.IsHealthy ? "" : $"<div class='muted' style='margin: 4px 0px 6px 0px;'>{Html.Text(result.Message)}</div>");
         }
 
         private void SetBusy(bool value)
         {
             busy = value;
             CommandStateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // Temanın küçük bir resmi: yan menü, başlık, kartlar ve vurgu rengi. Etkin tema işaretlidir.
+    internal sealed class ThemePreview : Control
+    {
+        private readonly bool dark;
+        private readonly string title;
+        private readonly string subtitle;
+        private bool hot;
+
+        public ThemePreview(bool dark, string title, string subtitle)
+        {
+            this.dark = dark;
+            this.title = title;
+            this.subtitle = subtitle;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(UiTheme.SurfaceDark);
+            bool active = UiTheme.IsDark == dark;
+            var p = UiTheme.PreviewOf(dark);
+
+            Rectangle frame = new(1, 1, Width - 3, Height - 3);
+            using (GraphicsPath outline = Drawing.RoundedRectangle(frame, UiKit.Scale(10)))
+            {
+                using SolidBrush fill = new(UiTheme.SurfaceDarkElevated);
+                using Pen edge = new(active ? UiTheme.Cyan : hot ? UiTheme.Blue600 : UiTheme.BorderDark, active ? 2F : 1F);
+                g.FillPath(fill, outline);
+                g.DrawPath(edge, outline);
+            }
+
+            // Küçük ekran resmi
+            int pad = UiKit.Scale(12), textHeight = UiKit.Scale(46);
+            Rectangle screen = new(pad, pad, Width - pad * 2, Height - pad * 2 - textHeight);
+            if (screen.Height > 30)
+            {
+                using GraphicsPath clip = Drawing.RoundedRectangle(screen, UiKit.Scale(6));
+                g.SetClip(clip);
+                using (SolidBrush b = new(p.Workspace)) g.FillRectangle(b, screen);
+                int side = screen.Width / 6, top = screen.Height / 7;
+                using (SolidBrush b = new(p.Sidebar)) g.FillRectangle(b, screen.X, screen.Y, side, screen.Height);
+                using (SolidBrush b = new(p.Header)) g.FillRectangle(b, screen.X + side, screen.Y, screen.Width - side, top);
+                using (SolidBrush b = new(p.Cyan)) g.FillRectangle(b, screen.X, screen.Y + top * 2, 3, top / 2);
+                using (SolidBrush b = new(Color.FromArgb(160, Color.White)))
+                    for (int i = 0; i < 4; i++)
+                        g.FillRectangle(b, screen.X + side / 4, screen.Y + top * (2 + i) + top / 6, side / 2, Math.Max(2, top / 6));
+                int gap = Math.Max(4, screen.Width / 60), cardTop = screen.Y + top + gap;
+                int cardWidth = (screen.Width - side - gap * 4) / 3;
+                for (int i = 0; i < 3; i++)
+                {
+                    Rectangle card = new(screen.X + side + gap + i * (cardWidth + gap), cardTop, cardWidth, top);
+                    using SolidBrush cb = new(p.Card);
+                    using Pen ce = new(p.Border);
+                    g.FillRectangle(cb, card);
+                    g.DrawRectangle(ce, card);
+                    using SolidBrush accent = new(i == 1 ? p.Cyan : p.Accent);
+                    g.FillRectangle(accent, card.X + 4, card.Y + card.Height / 2, card.Width / 2, Math.Max(2, card.Height / 6));
+                }
+                Rectangle big = new(screen.X + side + gap, cardTop + top + gap, screen.Width - side - gap * 2, screen.Bottom - cardTop - top - gap * 2);
+                using (SolidBrush cb = new(p.Card)) g.FillRectangle(cb, big);
+                using (Pen ce = new(p.Border)) g.DrawRectangle(ce, big);
+                using (Pen line = new(p.Accent, 2))
+                    g.DrawLines(line, Enumerable.Range(0, 8).Select(i => new Point(
+                        big.X + 8 + i * (big.Width - 16) / 7, big.Bottom - 8 - (int)((big.Height - 16) * (0.3 + 0.5 * Math.Abs(Math.Sin(i * 0.9))))))
+                        .ToArray());
+                g.ResetClip();
+            }
+
+            int textTop = Height - pad - textHeight + UiKit.Scale(6);
+            TextRenderer.DrawText(g, title, AppFonts.Heading(11F), new Point(pad, textTop), UiTheme.TextPrimaryDark);
+            TextRenderer.DrawText(g, subtitle, AppFonts.Body(8.5F), new Point(pad, textTop + UiKit.Scale(22)), UiTheme.TextSecondaryDark);
+            if (active)
+            {
+                int size = UiKit.Scale(24);
+                Rectangle check = new(Width - pad - size, textTop + UiKit.Scale(6), size, size);
+                using SolidBrush circle = new(UiTheme.Cyan);
+                g.FillEllipse(circle, check);
+                using Pen tick = new(Color.White, 2.2F) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawLines(tick, new[]
+                {
+                    new Point(check.X + size * 27 / 100, check.Y + size / 2),
+                    new Point(check.X + size * 44 / 100, check.Y + size * 67 / 100),
+                    new Point(check.X + size * 74 / 100, check.Y + size * 34 / 100)
+                });
+            }
         }
     }
 }

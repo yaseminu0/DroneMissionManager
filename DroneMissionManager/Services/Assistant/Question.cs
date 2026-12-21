@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace DroneMissionManager.Services.Assistant;
 
@@ -34,11 +35,17 @@ public sealed class Question
 
     // Tanınmayan bir kelime (ör. bir şehir adı) varsa hazır cevap verilmez;
     // aksi halde filtre yok sayılıp yanlış bir sayı söylenebilirdi.
-    // Olumsuz sorular da (ör. "tamamlanmayan") yapay zekâya bırakılır.
-    private bool IsNegated => Words.Any(w =>
-        w.Contains("mayan") || w.Contains("meyen") || w.Contains("mamis") || w.Contains("memis") ||
+    // Olumsuz sorular da özel bir yanıtlayıcısı yoksa yapay zekâya bırakılır.
+    public bool IsNegated => Words.Any(w =>
+        NegativeVerb.IsMatch(w) ||
         w.StartsWith("degil") || w.StartsWith("haric") || w.StartsWith("disinda"));
 
-    public bool UsesOnly(params string[] stems) =>
-        !IsNegated && Words.All(w => Fillers.Contains(w) || stems.Any(s => w.StartsWith(s)));
+    // "tamamlanmadı", "tamamlanmamış", "tamamlanmayan", "bitmedi", "bitmez"...
+    // ("tamamlanma" isimdir, olumsuz sayılmaz.)
+    private static readonly Regex NegativeVerb = new("^.{2,}m[ae](di|mis|yan|yen|z$|zlar|zler)");
+
+    public bool UsesOnly(params string[] stems) => !IsNegated && HasOnly(stems);
+
+    public bool HasOnly(params string[] stems) =>
+        Words.All(w => Fillers.Contains(w) || stems.Any(s => w.StartsWith(s)));
 }

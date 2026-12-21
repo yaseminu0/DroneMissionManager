@@ -1,13 +1,16 @@
-using DevExpress.Utils;
+using DevExpress.Data.Filtering;
 using DevExpress.XtraEditors;
 using DevExpress.XtraGrid;
 using DevExpress.XtraGrid.Views.Base;
 using DevExpress.XtraGrid.Views.Grid;
 using DevExpress.XtraGrid.Views.Tile;
-using DevExpress.XtraLayout;
+using DroneMissionManager.Common;
 using DroneMissionManager.Models;
+using DroneMissionManager.Printing;
 using DroneMissionManager.Repositories;
+using DroneMissionManager.Security;
 using DroneMissionManager.Services;
+using DroneMissionManager.Services.Reports;
 
 namespace DroneMissionManager.Forms;
 
@@ -17,42 +20,65 @@ public interface IRecordPage
     void SelectRecord(int id);
 }
 
-// Kayıt penceresinin ve boş ayrıntı panelinin metinleri.
+// Kaydedilmemiş değişikliği olan sayfa, kapanmadan önce kullanıcıya sorar.
+public interface IUnsavedChanges
+{
+    bool ConfirmLeave();
+}
+
+// Formun başlığı, açıklaması ve boş seçimdeki ipucu.
 public sealed record EntityText(string Name, string Hint, string Image, string EmptyHint);
 
 // Şablon metot: listeleme/ekleme/güncelleme/silme akışı burada, alanlar alt sınıflarda.
-public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordPage, IThemeAware
+// Liste solda, kayıt formu sağdadır; seçilen kayıt forma yüklenir.
+public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordPage, IUnsavedChanges, IThemeAware
     where TEntity : EntityBase
     where TRow : class, IRow
 {
     private const string Records = "Kayıt İşlemleri";
-    private const int MinimumWidthForDetails = 1000;
+    private const string Output = "Çıktı";
 
     private readonly IRepository<TEntity> repository;
-    private readonly LayoutControl editor = new();
     private readonly List<PageCommand> commands = new();
-    private readonly PageCommand editCommand;
+    private readonly List<ColumnView> views = new();
+    private readonly List<Action> refreshActions = new();
+    private readonly PageCommand addCommand;
+    private readonly PageCommand updateCommand;
     private readonly PageCommand deleteCommand;
-    private DetailPanel details = null!;
+    private readonly PageCommand clearCommand;
+    private readonly PageCommand reloadCommand;
+    private readonly HtmlView detailView = new();
+    private Dictionary<BaseEdit, object?> original = new();
+    private FilterPills<TRow>? pills;
+    private CriteriaOperator? pillCriteria;
+    private CriteriaOperator? panelCriteria;
     private TEntity? selected;
     private bool loading;
+    private bool showingInputs;
+    private bool restoring;
 
     protected CrudForm(IRepository<TEntity> repository)
     {
         this.repository = repository;
-        editCommand = new(Records, "Düzenle", AppIcons.Edit, () => OpenEditor(isNew: false))
-            { Hint = "Seçili kaydı düzenler. Kayda çift tıklamak da aynı işi yapar.", CanExecute = HasSelection };
-        deleteCommand = new(Records, "Sil", AppIcons.Delete, DeleteSelected)
-            { Hint = "Seçili kaydı onay alarak siler.", CanExecute = HasSelection };
+        Editor = new RecordEditor("");
 
-        AddCommand(new(Records, "Yeni Kayıt", AppIcons.Add, () => OpenEditor(isNew: true))
-            { Hint = "Boş bir kayıt penceresi açar." });
-        AddCommand(editCommand);
+        addCommand = new(Records, "Ekle / Kaydet", AppIcons.Add, () => Save(isNew: true))
+            { Hint = "Formdaki bilgilerle yeni kayıt ekler.", CanExecute = () => selected == null && CanEdit };
+        updateCommand = new(Records, "Güncelle", AppIcons.Edit, () => Save(isNew: false))
+            { Hint = "Seçili kaydı formdaki bilgilerle günceller.", CanExecute = () => selected != null && CanEdit };
+        deleteCommand = new(Records, DeleteCaption, AppIcons.Delete, DeleteSelected)
+            { Hint = DeleteHint, CanExecute = () => selected != null && UserSession.CanDelete(Area) };
+        clearCommand = new(Records, "Temizle", AppIcons.Clear, NewRecord)
+            { Hint = "Seçimi kaldırır ve boş form açar." };
+        reloadCommand = new("Veri", "Yenile", AppIcons.Refresh, () => { if (ConfirmDiscard()) Reload(selected?.Id); })
+            { Hint = "Kayıtları veritabanından yeniden okur." };
+
+        AddCommand(new(Records, "Yeni Kayıt", AppIcons.Add, NewRecord)
+            { Hint = "Boş form açar; bilgileri yazıp Ekle / Kaydet düğmesine basın.", CanExecute = () => CanEdit });
+        AddCommand(addCommand);
+        AddCommand(updateCommand);
         AddCommand(deleteCommand);
-        AddCommand(new(Records, "Seçimi Kaldır", AppIcons.Clear, ClearSelection)
-            { Hint = "Listedeki seçimi kaldırır.", CanExecute = HasSelection });
-        AddCommand(new("Veri", "Yenile", AppIcons.Refresh, () => Reload())
-            { Hint = "Kayıtları veritabanından yeniden okur." });
+        AddCommand(reloadCommand);
     }
 
     public IReadOnlyList<PageCommand> Commands => commands;
@@ -60,8 +86,13 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
 
     protected GridControl Grid { get; private set; } = null!;
     protected GridView View { get; private set; } = null!;
+    private protected RecordEditor Editor { get; }
     protected IReadOnlyList<TEntity> Entities { get; private set; } = Array.Empty<TEntity>();
+    protected IReadOnlyList<TRow> Rows { get; private set; } = Array.Empty<TRow>();
+    protected TEntity? Selected => selected;
+    protected bool CanEdit => UserSession.CanEdit(Area);
 
+    protected abstract AppArea Area { get; }
     protected abstract EntityText Info { get; }
     protected abstract IEnumerable<ColumnSpec> ColumnSpecs { get; }
     protected abstract TRow ToRow(TEntity entity);
@@ -70,34 +101,28 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
     protected abstract void ClearInputs();
     protected abstract RecordDetail Describe(TEntity entity);
 
-    protected virtual int EditorHeight => 520;
+    protected virtual string DeleteCaption => "Sil";
+    protected virtual string? DetailTab => "Ayrıntılar";
+    protected virtual string DeleteHint => "Seçili kaydı onay alarak siler (yalnızca yönetici).";
     protected virtual FilterSpec? Filter => null;
+    protected virtual IEnumerable<FilterPill<TRow>> Pills => Array.Empty<FilterPill<TRow>>();
+    protected virtual Report? ExportReport => null;
     protected virtual void LoadChoices() { }
     protected virtual void OnEntitiesLoaded() { }
     protected virtual void OnSelected(TEntity? entity) { }
+    protected virtual void OnInputsChanged() { }
     protected virtual void OnThemeChanged() { }
     protected virtual bool ConfirmSave(TEntity entity) => true;
+    protected virtual void Remove(TEntity entity) => repository.Delete(entity.Id);
     protected virtual string DeleteQuestion(TEntity entity) =>
         $"\"{entity.DisplayName}\" kaydı silinsin mi?";
 
-    // Alt sınıf listeyi başka bir görünümle (ör. harita) birleştirebilir.
+    // Alt sınıf listeyi başka görünümlerle (harita, kartlar) birleştirebilir.
     protected virtual Control BuildWorkspace(Control list) => list;
 
     protected void AddCommand(PageCommand command) => commands.Add(command);
 
-    protected void AddField(string caption, Control control)
-    {
-        LayoutControlItem item = editor.AddItem(caption, control);
-        item.TextLocation = Locations.Top;
-        item.Padding = new DevExpress.XtraLayout.Utils.Padding(6, 6, 5, 7);
-        if (control is MemoEdit memo)
-        {
-            memo.Properties.ScrollBars = ScrollBars.None;
-            item.SizeConstraintsType = SizeConstraintsType.Custom;
-            item.MinSize = new Size(100, 100);
-            item.MaxSize = new Size(0, 110);
-        }
-    }
+    protected void AddField(string tab, string caption, Control control) => Editor.AddField(tab, caption, control);
 
     // Alt sınıf alanlarını oluşturduktan sonra çağırır.
     protected void Build()
@@ -105,27 +130,50 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
         (Grid, View) = UiKit.CreateGrid(ColumnSpecs);
         BackColor = UiTheme.Workspace;
         Padding = new Padding(16, 10, 16, 12);
-        editor.Root.GroupBordersVisible = false;
 
-        details = new DetailPanel(Info.EmptyHint);
-        Action refreshEdit = details.AddButton(editCommand, "primary");
-        Action refreshDelete = details.AddButton(deleteCommand, "danger");
-        CommandStateChanged += (sender, e) => { refreshEdit(); refreshDelete(); };
+        if (DetailTab != null)
+            Editor.AddView(DetailTab, detailView);
+        Editor.Title = $"Yeni {Info.Name}";
+        refreshActions.Add(Editor.AddAction(addCommand, "primary", wide: true));
+        refreshActions.Add(Editor.AddAction(updateCommand, "secondary"));
+        refreshActions.Add(Editor.AddAction(deleteCommand, "danger"));
+        refreshActions.Add(Editor.AddAction(clearCommand, "secondary"));
+        refreshActions.Add(Editor.AddAction(reloadCommand, "secondary"));
+        CommandStateChanged += (sender, e) => refreshActions.ForEach(refresh => refresh());
 
-        Panel workspace = new() { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 10, 0) };
+        foreach (BaseEdit input in Editor.Inputs)
+        {
+            input.EditValueChanged += (sender, e) =>
+            {
+                if (showingInputs)
+                    return;
+                Editor.ClearError();
+                OnInputsChanged();
+            };
+        }
+
+        Panel workspace = new() { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 12, 0) };
         workspace.Controls.Add(BuildWorkspace(new CardPanel("", Grid, padding: 8)));
+        List<FilterPill<TRow>> pillList = Pills.ToList();
+        if (pillList.Count > 0)
+        {
+            pills = new FilterPills<TRow>(pillList);
+            pills.FilterChanged += criteria => { pillCriteria = criteria; ApplyFilters(); };
+            workspace.Controls.Add(pills);
+        }
         Controls.Add(workspace);
-        Controls.Add(details);
+        Controls.Add(Editor);
         if (Filter is FilterSpec spec)
             AddFilter(spec);
+        if (ExportReport != null)
+            AddExportCommands();
 
         AttachView(View);
         View.DoubleClick += (sender, e) =>
         {
             if (View.CalcHitInfo(Grid.PointToClient(MousePosition)).InDataRow)
-                OpenEditor(isNew: false);
+                Editor.FocusFirstInput();
         };
-        Resize += (sender, e) => details.Visible = Width >= MinimumWidthForDetails;
         Load += (sender, e) => Reload();
     }
 
@@ -133,68 +181,185 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
     {
         FilterPanel filter = new(spec) { Visible = false };
         Panel gap = new() { Dock = DockStyle.Left, Width = 10, Visible = false };
-        filter.FilterChanged += criteria =>
-        {
-            foreach (ColumnView view in Grid.ViewCollection)
-                view.ActiveFilter.NonColumnFilterCriteria = criteria;
-            ClearSelection();
-        };
+        filter.FilterChanged += criteria => { panelCriteria = criteria; ApplyFilters(); };
         Controls.Add(gap);
         Controls.Add(filter);
         AddCommand(new("Veri", "Filtre", AppIcons.Filter, () => gap.Visible = filter.Visible = !filter.Visible)
             { Hint = "Durum ve tarihe göre süzme panelini açar veya kapatır." });
     }
 
+    // Dışa aktarılan dosya, listede o an görünen (süzülmüş) satırları içerir.
+    private void AddExportCommands()
+    {
+        AddCommand(new(Output, "CSV", AppIcons.Csv, ExportCsv)
+            { Hint = "Listede görünen kayıtları CSV dosyası olarak kaydeder." });
+        AddCommand(new(Output, "PDF", AppIcons.Pdf, ExportPdf)
+            { Hint = "Bu sayfanın raporunu PDF olarak kaydeder (bütün kayıtlar)." });
+    }
+
+    // Kartlar veya zaman çizelgesi açıkken de tablo sütunları dışa aktarılır.
+    private void ExportCsv()
+    {
+        var shown = Grid.MainView;
+        Grid.MainView = View;
+        try
+        {
+            UiKit.ExportCsv(Grid, ExportReport!.Title);
+        }
+        finally
+        {
+            Grid.MainView = shown;
+        }
+    }
+
+    private void ExportPdf()
+    {
+        try
+        {
+            using PrintableReport document = new(ExportReport!, new SnapshotService().Load());
+            UiKit.SaveFile(document.DisplayName, "pdf", "PDF dosyası", path => document.ExportToPdf(path));
+        }
+        catch (Exception exception)
+        {
+            UiKit.ShowError(exception);
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        CriteriaOperator? criteria = CriteriaOperator.And(pillCriteria, panelCriteria);
+        foreach (ColumnView view in views)
+            view.ActiveFilter.NonColumnFilterCriteria = criteria;
+    }
+
     // Tablo ve kart görünümleri aynı seçim kuralını kullanır.
     protected void AttachView(ColumnView view)
     {
+        views.Add(view);
         view.FocusedRowChanged += (sender, e) => SelectRow(view.GetRow(e.FocusedRowHandle));
         if (view is GridView grid)
             grid.RowClick += (sender, e) => SelectRow(view.GetRow(e.RowHandle));
+        if (view is TileView tiles)
+        {
+            tiles.ItemClick += (sender, e) => SelectRow(tiles.GetRow(e.Item.RowHandle));
+            tiles.ItemDoubleClick += (sender, e) => Editor.FocusFirstInput();
+        }
     }
 
     protected void SelectRow(object? row)
     {
-        if (loading)
+        if (loading || restoring)
             return;
-        selected = row is TRow item ? Entities.FirstOrDefault(entity => entity.Id == item.Id) : null;
+        TEntity? next = row is TRow item ? Entities.FirstOrDefault(entity => entity.Id == item.Id) : null;
+        if (next?.Id == selected?.Id)
+            return;
+
+        if (!ConfirmDiscard())
+        {
+            // Liste odağı eski kayda döner; aynı tıklamanın diğer olayları yok sayılır.
+            restoring = true;
+            BeginInvoke(() =>
+            {
+                FocusRow(selected?.Id);
+                restoring = false;
+            });
+            return;
+        }
+        selected = next;
         ShowSelection();
+    }
+
+    private void FocusRow(int? id)
+    {
+        int handle = id.HasValue ? View.LocateByValue(nameof(IRow.Id), id.Value) : GridControl.InvalidRowHandle;
+        View.FocusedRowHandle = handle >= 0 ? handle : GridControl.AutoFilterRowHandle;
+        foreach (TileView cards in views.OfType<TileView>())
+        {
+            int tile = id.HasValue ? cards.LocateByValue(nameof(IRow.Id), id.Value) : GridControl.InvalidRowHandle;
+            cards.FocusedRowHandle = tile >= 0 ? tile : GridControl.InvalidRowHandle;
+            CardViews.ShowSelected(cards, id);
+        }
     }
 
     private void ShowSelection()
     {
-        details.Show(selected == null ? null : Describe(selected));
-        foreach (TileView cards in Grid.ViewCollection.OfType<TileView>())
+        foreach (TileView cards in views.OfType<TileView>())
             CardViews.ShowSelected(cards, selected?.Id);
+
+        showingInputs = true;
+        try
+        {
+            if (selected == null) ClearInputs();
+            else ShowInputs(selected);
+        }
+        finally
+        {
+            showingInputs = false;
+        }
+        original = Editor.Inputs.ToDictionary(input => input, input => (object?)input.EditValue);
+        foreach (BaseEdit input in Editor.Inputs)
+            input.Properties.ReadOnly = !CanEdit;
+
+        Editor.Title = selected == null ? $"Yeni {Info.Name}" : $"{Info.Name}: {selected.DisplayName}";
+        Editor.Note = selected == null ? "" : $"Kayıt No {selected.Id}";
+        Editor.ClearError();
+        detailView.Show(() => selected == null ? EmptyDetail() : DetailPanel.Build(Describe(selected)));
+        if (!CanEdit)
+            Editor.SetNotice("Bu sayfada yalnızca görüntüleme yetkiniz var.", StatusKind.Info);
+        else
+            OnInputsChanged();
         OnSelected(selected);
         CommandStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private bool HasSelection() => selected != null;
+    private string EmptyDetail() =>
+        "<div class='page'><div class='title'>Kayıt seçilmedi</div>" +
+        $"<div class='muted' style='margin-top: 8px;'>{Html.Text(Info.EmptyHint)}</div></div>";
+
+    protected bool IsDirty => original.Any(item => !Equals(item.Key.EditValue, item.Value));
+
+    // Kaydedilmemiş değişiklik sessizce kaybolmaz.
+    private bool ConfirmDiscard() =>
+        !IsDirty || UiKit.ConfirmWarning("Kaydedilmemiş Değişiklikler",
+            "Formdaki değişiklikler kaydedilmedi. Değişiklikler silinsin mi?");
+
+    public bool ConfirmLeave() => ConfirmDiscard();
+
+    private void NewRecord()
+    {
+        if (!ConfirmDiscard())
+            return;
+        original.Clear();           // soru bir kez sorulur
+        ClearSelection();
+        Editor.FocusFirstInput();
+    }
 
     public void SelectRecord(int id)
     {
-        int index = Entities.ToList().FindIndex(entity => entity.Id == id);
-        if (index < 0)
+        if (!Entities.Any(entity => entity.Id == id))
             return;
-
-        ColumnView view = (ColumnView)Grid.MainView;
-        int handle = view.GetRowHandle(index);
-        if (handle < 0)
-            return;   // kayıt etkin filtreye uymuyor
-        view.FocusedRowHandle = handle;
-        SelectRow(view.GetRow(handle));
+        if (View.LocateByValue(nameof(IRow.Id), id) < 0)
+        {
+            pills?.Reset();         // kayıt seçili süzgece uymuyorsa süzgeç kaldırılır
+            if (View.LocateByValue(nameof(IRow.Id), id) < 0)
+                return;
+        }
+        FocusRow(id);
+        SelectRow(View.GetRow(View.FocusedRowHandle));
     }
 
-    private void Reload(int? selectId = null)
+    protected void Reload(int? selectId = null)
     {
         try
         {
             loading = true;
             LoadChoices();
             Entities = repository.GetAll();
-            Grid.DataSource = Entities.Select(ToRow).ToList();
+            Rows = Entities.Select(ToRow).ToList();
+            foreach (GridControl grid in views.Select(view => view.GridControl).Distinct())
+                grid.DataSource = Rows;
             View.BestFitColumns();
+            pills?.SetRows(Rows);
             OnEntitiesLoaded();
         }
         catch (Exception exception)
@@ -204,66 +369,48 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
         finally
         {
             loading = false;
-            ClearSelection();
-            if (selectId.HasValue)
-                SelectRecord(selectId.Value);
         }
+        original.Clear();
+        selected = null;
+        FocusRow(null);
+        ShowSelection();
+        if (selectId.HasValue)
+            SelectRecord(selectId.Value);
     }
 
     protected void ClearSelection()
     {
-        // Dolu tabloda geçersiz satıra odaklanılamaz; odak filtre satırına alınır.
-        ColumnView view = (ColumnView)Grid.MainView;
-        view.FocusedRowHandle = view is GridView
-            ? GridControl.AutoFilterRowHandle
-            : GridControl.InvalidRowHandle;
         selected = null;
+        FocusRow(null);
         ShowSelection();
     }
 
-    protected void OpenEditor(bool isNew)
+    // Hata olursa form açık kalır ve yazılanlar korunur.
+    private void Save(bool isNew)
     {
         try
         {
-            TEntity? target = isNew ? null : selected;
-            if (target == null && !isNew)
+            TEntity entity = ReadInputs();
+            entity.Id = isNew ? 0 : selected!.Id;
+            entity.Validate();
+            if (!ConfirmSave(entity))
                 return;
 
-            if (target == null) ClearInputs();
-            else ShowInputs(target);
+            if (isNew) repository.Add(entity);
+            else repository.Update(entity);
 
-            foreach (BaseEdit input in editor.Controls.OfType<BaseEdit>())
-                UiTheme.ConfigureInput(input);
-
-            using (EditorDialog dialog = new(Info, isNew, editor, () => Save(target), EditorHeight))
-            {
-                if (dialog.ShowDialog(this) != DialogResult.OK)
-                    return;
-            }
-
-            Reload(target?.Id);
-            UiKit.Notify(isNew ? "Kayıt eklendi." : "Kayıt güncellendi.");
+            original.Clear();
+            Reload(entity.Id);
+            UiKit.Notify(isNew ? $"{Info.Name} eklendi." : $"{Info.Name} güncellendi.");
             UiKit.RaiseDataChanged();
         }
         catch (Exception exception)
         {
-            UiKit.ShowError(exception);
+            System.Diagnostics.Debug.WriteLine(exception);
+            Editor.ShowError(ErrorMessages.From(exception));
+            if (exception is not DomainException)
+                SessionJournal.Error(ErrorMessages.From(exception));
         }
-    }
-
-    // Hata fırlatırsa kayıt penceresi açık kalır ve mesajı gösterir.
-    private bool Save(TEntity? target)
-    {
-        TEntity entity = ReadInputs();
-        entity.Id = target?.Id ?? 0;
-        entity.Validate();
-
-        if (!ConfirmSave(entity))
-            return false;
-
-        if (target == null) repository.Add(entity);
-        else repository.Update(entity);
-        return true;
     }
 
     private void DeleteSelected()
@@ -273,9 +420,10 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
             if (selected is not TEntity entity || !UiKit.Confirm(DeleteQuestion(entity)))
                 return;
 
-            repository.Delete(entity.Id);
+            Remove(entity);
+            original.Clear();
             Reload();
-            UiKit.Notify("Kayıt silindi.");
+            UiKit.Notify($"{Info.Name}: {DeleteCaption.ToLower()} işlemi yapıldı.");
             UiKit.RaiseDataChanged();
         }
         catch (Exception exception)
@@ -284,16 +432,13 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
         }
     }
 
+    protected void Notify() => CommandStateChanged?.Invoke(this, EventArgs.Empty);
+
     void IThemeAware.ApplyTheme(bool dark)
     {
         BackColor = UiTheme.Workspace;
         OnThemeChanged();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-            editor.Dispose();   // pencere kapalıyken hiçbir kaba bağlı değildir
-        base.Dispose(disposing);
+        if (selected != null)
+            detailView.Show(() => DetailPanel.Build(Describe(selected)));
     }
 }

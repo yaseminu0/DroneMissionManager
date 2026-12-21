@@ -32,7 +32,9 @@ internal static class UiTheme
         Color ErrorSoft,
         Color Violet,
         Color Selected,
-        Color AlternateRow);
+        Color AlternateRow,
+        Color Cyan,
+        Color Icon);
 
     private static readonly Palette Light = new(
         ColorTranslator.FromHtml("#0D1B30"),
@@ -55,7 +57,9 @@ internal static class UiTheme
         ColorTranslator.FromHtml("#FBE7E7"),
         ColorTranslator.FromHtml("#6B4FC0"),
         ColorTranslator.FromHtml("#DCE8F7"),
-        ColorTranslator.FromHtml("#F7F9FC"));
+        ColorTranslator.FromHtml("#F7F9FC"),
+        ColorTranslator.FromHtml("#0B7FA0"),
+        ColorTranslator.FromHtml("#3A5578"));
 
     private static readonly Palette Dark = new(
         ColorTranslator.FromHtml("#0A1424"),
@@ -78,9 +82,19 @@ internal static class UiTheme
         ColorTranslator.FromHtml("#45252F"),
         ColorTranslator.FromHtml("#A78BFA"),
         ColorTranslator.FromHtml("#1E4274"),
-        ColorTranslator.FromHtml("#13223A"));
+        ColorTranslator.FromHtml("#13223A"),
+        ColorTranslator.FromHtml("#2EC4E6"),
+        ColorTranslator.FromHtml("#AFC2D9"));
 
     private static Palette current = Light;
+
+    // Ayarlar sayfasındaki tema önizlemesi için, o an etkin olmayan temanın renkleri de okunur.
+    public static (Color Sidebar, Color Workspace, Color Header, Color Card, Color Border, Color Text, Color Muted, Color Accent, Color Cyan)
+        PreviewOf(bool dark)
+    {
+        Palette p = dark ? Dark : Light;
+        return (p.Sidebar, p.Workspace, p.Header, p.Card, p.Border, p.TextPrimary, p.TextSecondary, p.Accent, p.Cyan);
+    }
 
     public static bool IsDark { get; private set; }
     public static Font FamilyRegular { get; } = AppFonts.Body(10F);
@@ -117,6 +131,13 @@ internal static class UiTheme
     public static Color TextPrimaryDark => current.TextPrimary;
     public static Color TextSecondaryDark => current.TextSecondary;
     public static Color SelectedDark => current.Selected;
+    public static Color Cyan => current.Cyan;
+    public static Color IconColor => current.Icon;
+
+    // Ana düğmelerin elektrik mavisinden camgöbeğine renk geçişi. Beyaz yazı iki
+    // uçta da okunur.
+    public static Color GradientStart => ColorTranslator.FromHtml("#2563EB");
+    public static Color GradientEnd => ColorTranslator.FromHtml("#0B7A9C");
 
     public static void SetDarkMode(bool dark)
     {

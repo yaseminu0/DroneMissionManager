@@ -44,6 +44,27 @@ namespace DroneMissionManager.Services.Health
     {
         private const string VariableName = "DRONE_DB_CONNECTION";
 
+        // Ekranda gösterilecek sunucu bilgisi: "localhost:5435 · drone_mission_db". Parola gösterilmez.
+        public static string? Endpoint
+        {
+            get
+            {
+                try
+                {
+                    string? text = Environment.GetEnvironmentVariable(VariableName) ??
+                                   Environment.GetEnvironmentVariable(VariableName, EnvironmentVariableTarget.User);
+                    if (string.IsNullOrWhiteSpace(text))
+                        return null;
+                    NpgsqlConnectionStringBuilder builder = new(text);
+                    return $"{builder.Host}:{builder.Port} · {builder.Database}";
+                }
+                catch (ArgumentException)
+                {
+                    return null;
+                }
+            }
+        }
+
         protected override string Component => "PostgreSQL veritabanı";
         protected override string FailureMessage =>
             "Bağlantı kurulamadı. PostgreSQL hizmetini ve ortam değişkenini kontrol edin.";

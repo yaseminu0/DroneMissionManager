@@ -1,11 +1,14 @@
 using DroneMissionManager.Common;
 using DroneMissionManager.Data;
 using DroneMissionManager.Models;
+using DroneMissionManager.Security;
 
 namespace DroneMissionManager.Repositories
 {
     public class DroneRepository : RepositoryBase<Drone>
     {
+        protected override AppArea Area => AppArea.Drones;
+
         protected override IQueryable<Drone> Query(AppDbContext db) => db.Drones.OrderBy(d => d.Id);
 
         protected override void CopyValues(Drone source, Drone target)

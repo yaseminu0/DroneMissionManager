@@ -25,10 +25,24 @@ namespace DroneMissionManager
             // Tema pencereden önce hazırlanır; başlık çubuğu ilk açılışta doğru renktedir.
             Forms.AppSkin.Apply(Forms.UserPreferences.LoadDarkMode());
 
-            Forms.SplashScreen.Show();
-            Form1 main = new();
-            main.Shown += (sender, e) => Forms.SplashScreen.Close(main);
-            Application.Run(main);
+            // Giriş → ana pencere. Kullanıcı oturumu kapatırsa giriş ekranı yeniden açılır.
+            while (true)
+            {
+                using (Forms.LoginForm login = new())
+                {
+                    if (login.ShowDialog() != DialogResult.OK)
+                        return;
+                }
+
+                Forms.SplashScreen.Show();
+                Form1 main = new();
+                main.Shown += (sender, e) => Forms.SplashScreen.Close(main);
+                Application.Run(main);
+                bool signedOut = main.SignedOut;
+                Security.UserSession.End();
+                if (!signedOut)
+                    return;
+            }
         }
     }
 }

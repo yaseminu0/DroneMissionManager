@@ -17,6 +17,22 @@ namespace DroneMissionManager.Models
 
         public override string DisplayName => Name;
 
+        // Süren veya planlanan görev İHA'yı meşgul eder; biten ve iptal edilen etmez.
+        public bool IsOpen => Status is "Planned" or "In Progress";
+
+        public string ConflictMessage =>
+            $"İHA bu saatlerde başka görevde: {Name} ({PlannedStartDate:dd.MM.yyyy HH:mm} - {PlannedEndDate:dd.MM.yyyy HH:mm}). " +
+            "Saati veya İHA'yı değiştirin.";
+
+        // Aynı İHA'nın, saatleri bu görevle kesişen ilk açık görevi. Biri bittiği anda
+        // başlayan görev çakışma sayılmaz.
+        public Mission? FindConflict(IEnumerable<Mission> missions) =>
+            !IsOpen || DroneId == null
+                ? null
+                : missions.FirstOrDefault(other =>
+                    other.Id != Id && other.IsOpen && other.DroneId == DroneId &&
+                    other.PlannedStartDate < PlannedEndDate && PlannedStartDate < other.PlannedEndDate);
+
         public override void Validate()
         {
             Require(!string.IsNullOrWhiteSpace(Name), "Görev adı boş olamaz.");

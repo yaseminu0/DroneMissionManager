@@ -1,11 +1,14 @@
 using DroneMissionManager.Data;
 using DroneMissionManager.Models;
+using DroneMissionManager.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace DroneMissionManager.Repositories
 {
     public class FlightLogRepository : RepositoryBase<FlightLog>
     {
+        protected override AppArea Area => AppArea.FlightLogs;
+
         protected override IQueryable<FlightLog> Query(AppDbContext db) =>
             db.FlightLogs
                 .Include(log => log.Flight)

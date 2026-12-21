@@ -10,7 +10,7 @@ namespace DroneMissionManager.Forms;
 // Yuvarlak köşeli, başlıklı yüzey. Tüm sayfalardaki kartların ortak sınıfıdır.
 internal class CardPanel : PanelControl, IThemeAware
 {
-    private const int Radius = 10;
+    private const int Radius = 12;
     private const int HeaderHeight = 42;
     private string title = "";
     private string note = "";
@@ -35,7 +35,14 @@ internal class CardPanel : PanelControl, IThemeAware
     public string Title
     {
         get => title;
-        set { title = value; Invalidate(); }
+        set
+        {
+            // Başlık sonradan verilirse üstte onun için yer açılır.
+            if (title.Length == 0 && value.Length > 0)
+                Padding = new Padding(Padding.Left, HeaderHeight, Padding.Right, Padding.Bottom);
+            title = value;
+            Invalidate();
+        }
     }
 
     // Başlığın sağında görünen kısa açıklama.
@@ -46,7 +53,7 @@ internal class CardPanel : PanelControl, IThemeAware
         set { note = value; Invalidate(); }
     }
 
-    public void ApplyTheme(bool dark)
+    public virtual void ApplyTheme(bool dark)
     {
         Appearance.BackColor = UiTheme.SurfaceDark;   // içteki kontroller bu rengi devralır
         Appearance.Options.UseBackColor = true;
@@ -65,11 +72,17 @@ internal class CardPanel : PanelControl, IThemeAware
         using (Pen border = new(UiTheme.BorderDark))
         {
             graphics.FillPath(fill, path);
+            // Üst kenarda ince bir ışık: yüzey zeminden bir kat yukarıda görünür.
+            using (LinearGradientBrush glow = new(new Rectangle(0, 0, Width, HeaderHeight + 1),
+                       Color.FromArgb(UiTheme.IsDark ? 16 : 0, Color.White), Color.FromArgb(0, Color.White), 90F))
+                graphics.FillPath(glow, path);
             graphics.DrawPath(border, path);
         }
 
         if (title.Length == 0)
             return;
+        using (Pen line = new(Color.FromArgb(150, UiTheme.BorderDark)))
+            graphics.DrawLine(line, 14, HeaderHeight - 5, Width - 15, HeaderHeight - 5);
 
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
                                       TextFormatFlags.NoPrefix;
@@ -112,18 +125,48 @@ internal sealed class ActionButton : SimpleButton
         Color start = Enabled ? Appearance.BackColor : UiTheme.SurfaceDarkHover;
         Color text = Enabled ? Appearance.ForeColor : UiTheme.TextSecondaryDark;
         bool filled = Enabled && Tag as string is not (null or "secondary");
+        bool brand = Enabled && Tag as string == "primary";
         if (hot && Enabled)
             start = filled ? ControlPaint.Light(start, 0.15f) : UiTheme.Blue100;
         Color end = filled ? ControlPaint.Dark(start, pressed ? 0.12f : 0.02f) : start;
+        if (brand)
+        {
+            // Ana işlem: elektrik mavisinden camgöbeğine.
+            start = hot ? ControlPaint.Light(UiTheme.GradientStart, 0.12f) : UiTheme.GradientStart;
+            end = pressed ? ControlPaint.Dark(UiTheme.GradientEnd, 0.1f) : UiTheme.GradientEnd;
+        }
 
         Rectangle bounds = new(0, 0, Width - 1, Height - 1);
         using GraphicsPath path = Drawing.RoundedRectangle(bounds, 8);
-        using LinearGradientBrush fill = new(new Rectangle(0, 0, Width, Height + 1), start, end, 90F);
+        using LinearGradientBrush fill = new(new Rectangle(0, 0, Width + 1, Height + 1), start, end, brand ? 0F : 90F);
         using Pen border = new(Focused && Enabled ? UiTheme.Blue700 : filled ? end : UiTheme.BorderDark);
         e.Graphics.FillPath(fill, path);
         e.Graphics.DrawPath(border, path);
 
-        TextRenderer.DrawText(e.Graphics, Text, Appearance.Font, Rectangle.Inflate(bounds, -6, 0), text,
+        Rectangle area = Rectangle.Inflate(bounds, -6, 0);
+        if (ImageOptions.SvgImage != null && Text.Length == 0)
+        {
+            int size = Math.Min(UiKit.Scale(18), Math.Min(Width, Height) - 8);
+            using Image glyph = DevExpress.Utils.Svg.SvgBitmap.Create(ImageOptions.SvgImage)
+                .Render(new Size(size, size), null, DevExpress.Utils.DefaultBoolean.True, DevExpress.Utils.DefaultBoolean.False);
+            e.Graphics.DrawImage(glyph, (Width - size) / 2, (Height - size) / 2, size, size);
+            return;
+        }
+        if (ImageOptions.SvgImage != null && Width > UiKit.Scale(90))
+        {
+            // Simge yazının solunda, ikisi birlikte ortalanır.
+            int icon = UiKit.Scale(16), gap = UiKit.Scale(7);
+            int textWidth = Math.Min(area.Width - icon - gap, TextRenderer.MeasureText(Text, Appearance.Font).Width);
+            int left = area.X + Math.Max(0, (area.Width - icon - gap - textWidth) / 2);
+            using (Image glyph = DevExpress.Utils.Svg.SvgBitmap.Create(ImageOptions.SvgImage)
+                       .Render(new Size(icon, icon), null, DevExpress.Utils.DefaultBoolean.True, DevExpress.Utils.DefaultBoolean.False))
+                e.Graphics.DrawImage(glyph, left, (Height - icon) / 2, icon, icon);
+            area = new Rectangle(left + icon + gap, 0, textWidth + 2, Height);
+            TextRenderer.DrawText(e.Graphics, Text, Appearance.Font, area, text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            return;
+        }
+        TextRenderer.DrawText(e.Graphics, Text, Appearance.Font, area, text,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
@@ -153,11 +196,13 @@ internal static class Html
         .bar { border-radius: 3px; height: 6px; }
         .barGood { background-color: %good%; } .barWarning { background-color: %warning%; } .barCritical { background-color: %critical%; }
         .barInfo { background-color: %info%; } .barNeutral { background-color: %muted%; }
+        .summary { padding: 10px 12px; border-radius: 10px; background-color: %raised%; border: 1px solid %border%; display: flex; flex-direction: column; }
         """;
 
     // Kullanıcı verisi şablona girmeden önce etkisiz hale getirilir.
     public static string Text(string? value) =>
-        WebUtility.HtmlEncode(value ?? "").Replace("$", "&#36;").Replace("\r\n", "<br>").Replace("\n", "<br>");
+        // DevExpress HTML'i &amp; ve &quot; adlarını çözmez, sayısal karşılıklarını çözer.
+        WebUtility.HtmlEncode(value ?? "").Replace("&amp;", "&#38;").Replace("&quot;", "&#34;").Replace("$", "&#36;").Replace("\r\n", "<br>").Replace("\n", "<br>");
 
     public static HtmlTemplate Template(string body, string extraStyles = "") =>
         new(body, Fill(Styles + extraStyles));

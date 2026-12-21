@@ -1,5 +1,4 @@
 using DevExpress.XtraEditors;
-using DevExpress.XtraTab;
 using DroneMissionManager.Common;
 using DroneMissionManager.Forms;
 using DroneMissionManager.Services;
@@ -22,20 +21,22 @@ namespace DroneMissionManager.Pages
         private const int MinimumContentHeight = 510;   // küçük pencerede sayfa kaydırılır
 
         private readonly XtraScrollableControl scroller = new() { Dock = DockStyle.Fill };
-        private readonly TableLayoutPanel layout = new() { ColumnCount = 2, RowCount = 4 };
-        private readonly DashboardTiles tiles;
-        private readonly TacticalMap map = new();
-        private readonly HtmlView mapInfo = new() { Dock = DockStyle.Bottom, Height = 64 };
+        private readonly TableLayoutPanel layout = new() { ColumnCount = 2, RowCount = 3 };
+        private readonly KpiStrip tiles;
+        private readonly MissionMap map = new();
+        private readonly HtmlView mapInfo = new() { Dock = DockStyle.Bottom, Height = UiKit.Scale(50) };
         private readonly SkeletonPanel skeleton = new() { Dock = DockStyle.Fill };
-        private readonly XtraTabControl recent = new() { Dock = DockStyle.Fill };
-        private readonly CardPanel activity = new("Haftalık Uçuş Sayısı") { Note = $"Son {TrendWeeks} hafta" };
-        private readonly CardPanel missionStatus = new("Görev Durumları");
-        private readonly CardPanel droneStatus = new("İHA Durumları");
-        private readonly CardPanel gauges = new("Filo Göstergeleri") { Note = "Kayıtlı değerler" };
+        private readonly CardPanel missionStatus = new("Görev Durumları") { Note = "Kayıt sayısı" };
+        private readonly CardPanel droneStatus = new("Filo Durumu");
+        private readonly CardPanel recentMissions = new("Son Görevler");
+        private readonly CardPanel recentFlights = new("Son Uçuşlar");
+        private readonly CardPanel recentLogs = new("Son Günlük Olayları");
+        private readonly Action<string, int>? navigateToRecord;
         private DataSnapshot? data;
 
-        public DashboardPage(Action<string> navigate)
+        public DashboardPage(Action<string> navigate, Action<string, int>? openRecord = null)
         {
+            navigateToRecord = openRecord;
             Dock = DockStyle.Fill;
 
             Commands = new List<PageCommand>
@@ -46,25 +47,24 @@ namespace DroneMissionManager.Pages
                 new("Hızlı Erişim", "Raporlar", AppIcons.Report, () => navigate(ReportsPage))
             };
 
+            // Üstte göstergeler; ortada Elazığ haritası ve durum grafikleri; altta son kayıtlar.
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 120));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 36));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 32));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 32));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 60));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
 
-            tiles = new DashboardTiles(navigate) { Dock = DockStyle.Fill, Margin = Padding.Empty };
+            tiles = new KpiStrip(navigate) { Dock = DockStyle.Fill, Margin = new Padding(5, 0, 5, 4) };
             layout.Controls.Add(tiles, 0, 0);
             layout.SetColumnSpan(tiles, 2);
 
-            CardPanel mapCard = new("Görev Haritası", map) { Note = TacticalMap.Explanation, Margin = new Padding(5) };
+            CardPanel mapCard = new("Operasyon Haritası · Elazığ", map) { Note = MissionMap.Explanation };
             mapCard.Controls.Add(mapInfo);
-            Place(activity, 0, 1);
-            Place(mapCard, 1, 1);
-            layout.SetRowSpan(mapCard, 2);
-            Place(SideBySide(missionStatus, droneStatus), 0, 2);
-            Place(new CardPanel("Son Kayıtlar", recent), 0, 3);
-            Place(SideBySide(gauges, QuickActions(navigate)), 1, 3);
+            Place(mapCard, 0, 1);
+            Place(Stack(missionStatus, droneStatus), 1, 1);
+            TableLayoutPanel recent = Columns(recentMissions, recentFlights, recentLogs);
+            Place(recent, 0, 2);
+            layout.SetColumnSpan(recent, 2);
 
             scroller.Controls.Add(layout);
             Controls.Add(scroller);
@@ -95,7 +95,7 @@ namespace DroneMissionManager.Pages
         }
 
         private void ApplyColors() => 
-            BackColor = scroller.Appearance.BackColor = layout.BackColor = tiles.BackColor = UiTheme.Workspace;
+            BackColor = scroller.Appearance.BackColor = layout.BackColor = UiTheme.Workspace;
 
         // Veri arka planda okunur; o sırada yer tutucu iskelet görünür.
         private async Task LoadDataAsync()
@@ -126,16 +126,11 @@ namespace DroneMissionManager.Pages
             ArrangeLayout();
             map.ShowMissions(snapshot.Missions);
 
-            List<TrendPoint> weekly = Trends.WeeklyFlights(snapshot, TrendWeeks, DateTime.Today);
-            SetBody(activity, weekly.Any(point => point.Value > 0)
-                ? DashboardCharts.WeeklyColumns(weekly, "uçuş")
-                : DashboardCharts.Empty($"Son {TrendWeeks} haftada uçuş kaydı yok"));
-
             SetBody(missionStatus, DashboardCharts.MissionBars(Statistics.CountByStatus(
                 snapshot.Missions.Select(m => m.Status), DisplayText.MissionStatuses)));
             SetBody(droneStatus, DashboardCharts.DroneDoughnut(Statistics.CountByStatus(
                 snapshot.Drones.Select(d => d.Status), DisplayText.DroneStatuses)));
-            SetBody(gauges, DashboardCharts.FleetGauges(snapshot));
+            droneStatus.Note = $"{snapshot.Drones.Count} İHA";
             ShowRecent(snapshot);
             ResumeLayout(true);
         }
@@ -150,75 +145,78 @@ namespace DroneMissionManager.Pages
 
         private void ShowRecent(DataSnapshot snapshot)
         {
-            int selected = Math.Max(0, recent.SelectedTabPageIndex);
-            foreach (XtraTabPage page in recent.TabPages.ToList())
-                page.Dispose();
-            recent.TabPages.Clear();
-
-            AddRecent("Görevler", snapshot.Missions.OrderByDescending(m => m.Id).Take(5)
+            SetRecent(recentMissions, snapshot.Missions.OrderByDescending(m => m.PlannedStartDate).Take(6)
                     .Select(MissionRow.From).ToList(),
                 new ColumnSpec(nameof(MissionRow.Name), "Görev"),
                 new ColumnSpec(nameof(MissionRow.Location), "Konum"),
                 new ColumnSpec(nameof(MissionRow.Status), "Durum"));
-            AddRecent("Uçuşlar", snapshot.Flights.OrderByDescending(f => f.TakeoffTime).Take(5)
+            SetRecent(recentFlights, snapshot.Flights.OrderByDescending(f => f.TakeoffTime).Take(6)
                     .Select(FlightRow.From).ToList(),
                 new ColumnSpec(nameof(FlightRow.Drone), "İHA"),
                 new ColumnSpec(nameof(FlightRow.Takeoff), "Kalkış", true),
-                new ColumnSpec(nameof(FlightRow.State), "İniş durumu"));
-            AddRecent("Günlükler", snapshot.Logs.OrderByDescending(l => l.RecordedAt).Take(5)
+                new ColumnSpec(nameof(FlightRow.State), "Durum"));
+            SetRecent(recentLogs, snapshot.Logs.OrderByDescending(l => l.RecordedAt).Take(6)
                     .Select(LogRow.From).ToList(),
-                new ColumnSpec(nameof(LogRow.RecordedAt), "Tarih", true),
-                new ColumnSpec(nameof(LogRow.Message), "Açıklama"),
+                new ColumnSpec(nameof(LogRow.Message), "Olay"),
                 new ColumnSpec(nameof(LogRow.EventType), "Tür"));
-            recent.SelectedTabPageIndex = selected;
         }
 
-        private void AddRecent(string title, System.Collections.IList rows, params ColumnSpec[] columns)
+        // Küçük, salt okunur liste; satıra çift tıklayınca kayıt kendi sayfasında açılır.
+        private void SetRecent(CardPanel card, System.Collections.IList rows, params ColumnSpec[] columns)
         {
-            XtraTabPage page = new() { Text = $"{title} ({rows.Count})" };
+            card.Note = rows.Count == 0 ? "" : $"son {rows.Count}";
             if (rows.Count == 0)
             {
-                page.Controls.Add(DashboardCharts.Empty("Henüz kayıt yok"));
+                SetBody(card, DashboardCharts.Empty("Henüz kayıt yok"));
+                return;
             }
-            else
+            var (grid, view) = UiKit.CreateGrid(columns, searchable: false);
+            view.OptionsSelection.EnableAppearanceFocusedRow = false;
+            view.OptionsSelection.EnableAppearanceHideSelection = false;
+            view.OptionsView.ShowIndicator = false;
+            view.RowHeight = UiKit.Scale(28);
+            view.ColumnPanelRowHeight = UiKit.Scale(28);
+            foreach (DevExpress.XtraGrid.Columns.GridColumn column in view.Columns)
+                column.MinWidth = UiKit.Scale(column.FieldName is "Status" or "State" or "EventType" ? 104 : 60);
+            string target = card == recentMissions ? MissionsPage : card == recentFlights ? FlightsPage : LogsPage;
+            view.DoubleClick += (sender, e) =>
             {
-                var (grid, view) = UiKit.CreateGrid(columns, searchable: false);
-                view.OptionsSelection.EnableAppearanceFocusedRow = false;   // yalnızca okunur liste
-                view.OptionsSelection.EnableAppearanceHideSelection = false;
-                view.RowHeight = 30;
-                view.ColumnPanelRowHeight = 32;
-                grid.DataSource = rows;
-                page.Controls.Add(grid);
-            }
-            recent.TabPages.Add(page);
+                if (view.GetFocusedRow() is IRow row)
+                    navigateToRecord?.Invoke(target, row.Id);
+            };
+            grid.DataSource = rows;
+            SetBody(card, grid);
         }
 
         private static IEnumerable<DashboardTile> CreateTiles(DataSnapshot data)
         {
             DateTime today = DateTime.Today;
-            int completed = Statistics.MissionsWithStatus(data, "Completed");
             int landed = data.Flights.Count(f => f.LandingTime.HasValue);
             double minutes = Statistics.TotalFlightMinutes(data);
-            double completedShare = data.Missions.Count == 0 ? 0 : (double)completed / data.Missions.Count;
+            int inMission = data.Drones.Count(d => d.Status == "In Mission");
+            int maintenance = data.Drones.Count(d => d.IsInMaintenance);
+            int running = Statistics.MissionsWithStatus(data, "In Progress");
+            int incomplete = Statistics.IncompleteMissions(data);
 
             yield return new("Toplam İHA", $"{data.Drones.Count}",
-                $"{data.Drones.Count(d => d.Status == "Available")} müsait", AppIcons.Drone, DronesPage);
-            yield return new("Aktif İHA", $"{Statistics.ActiveDrones(data)}",
-                $"{data.Drones.Count(d => d.Status == "Maintenance")} bakımda", AppIcons.Healthy, MaintenancePage);
-            yield return new("Toplam Görev", $"{data.Missions.Count}",
-                $"{Statistics.MissionsWithStatus(data, "In Progress")} devam ediyor", AppIcons.Mission, MissionsPage)
-                { Trend = Values(Trends.WeeklyMissions(data, TrendWeeks, today)) };
-            yield return new("Tamamlanan", $"{completed}",
-                $"Tamamlanma {completedShare:P0}", AppIcons.Report, MissionsPage);
-            yield return new("Bekleyen", $"{Statistics.MissionsWithStatus(data, "Planned")}",
-                "Planlanmış görev", AppIcons.Waiting, MissionsPage);
+                $"{data.Drones.Count(d => d.Status == "Available")} müsait · {maintenance} bakımda", AppIcons.DroneLine, DronesPage)
+                { Accent = UiTheme.Blue600 };
+            yield return new("Görevdeki İHA", $"{inMission}",
+                data.Drones.Count == 0 ? "Kayıtlı İHA yok" : $"Filonun %{100.0 * inMission / data.Drones.Count:0}'i",
+                AppIcons.Target, DronesPage) { Accent = UiTheme.Cyan };
+            yield return new("Süren Görev", $"{running}",
+                $"{Statistics.MissionsWithStatus(data, "Planned")} planlı görev bekliyor", AppIcons.Mission, MissionsPage)
+                { Trend = Values(Trends.WeeklyMissions(data, TrendWeeks, today)), Accent = UiTheme.Violet600 };
+            yield return new("Tamamlanmayan", $"{incomplete}",
+                $"{Statistics.MissionsWithStatus(data, "Completed")} görev tamamlandı", AppIcons.Waiting, MissionsPage)
+                { Accent = UiTheme.Amber600 };
             yield return new("Uçuş Kaydı", $"{data.Flights.Count}",
                 $"{data.Flights.Count - landed} iniş bekliyor", AppIcons.Flight, FlightsPage)
-                { Trend = Values(Trends.WeeklyFlights(data, TrendWeeks, today)) };
-            yield return new("Toplam Süre", ShortDuration(minutes),
-                landed == 0 ? "Tamamlanan uçuş yok" : $"Ortalama {minutes / landed:0} dk",
+                { Trend = Values(Trends.WeeklyFlights(data, TrendWeeks, today)), Accent = UiTheme.Green600 };
+            yield return new("Toplam Uçuş Süresi", ShortDuration(minutes),
+                landed == 0 ? "Tamamlanan uçuş yok" : $"Uçuş başına {minutes / landed:0} dk",
                 AppIcons.Duration, FlightsPage)
-                { Trend = Values(Trends.WeeklyMinutes(data, TrendWeeks, today)) };
+                { Trend = Values(Trends.WeeklyMinutes(data, TrendWeeks, today)), Accent = UiTheme.Cyan };
         }
 
         private static double[] Values(IEnumerable<TrendPoint> points) => points.Select(p => p.Value).ToArray();
@@ -243,22 +241,30 @@ namespace DroneMissionManager.Pages
                    $"<div class='muted' style='margin-top: 4px;'>{Html.Text(missions)}</div></div>";
         });
 
-        private static CardPanel QuickActions(Action<string> navigate)
+        private static TableLayoutPanel Stack(Control top, Control bottom)
         {
-            TableLayoutPanel buttons = new() { ColumnCount = 1, RowCount = 4, BackColor = Color.Transparent };
-            foreach (var (text, page) in new[]
+            TableLayoutPanel column = new() { ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+            column.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            column.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            column.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            top.Margin = bottom.Margin = new Padding(5);
+            column.Controls.Add(top, 0, 0);
+            column.Controls.Add(bottom, 0, 1);
+            return column;
+        }
+
+        private static TableLayoutPanel Columns(params Control[] items)
+        {
+            TableLayoutPanel row = new() { ColumnCount = items.Length, RowCount = 1, Margin = Padding.Empty };
+            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            for (int i = 0; i < items.Length; i++)
             {
-                ("İHA filosu", DronesPage), ("Görev planla", MissionsPage),
-                ("Uçuş kaydet", FlightsPage), ("Günlük ekle", LogsPage)
-            })
-            {
-                buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
-                var button = UiKit.CreateButton(text, () => navigate(page), page == MissionsPage ? "primary" : "secondary");
-                button.Dock = DockStyle.Fill;
-                button.Margin = new Padding(0, 3, 0, 3);
-                buttons.Controls.Add(button);
+                row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / items.Length));
+                items[i].Margin = new Padding(5);
+                items[i].Dock = DockStyle.Fill;
+                row.Controls.Add(items[i], i, 0);
             }
-            return new CardPanel("Hızlı İşlemler", buttons);
+            return row;
         }
 
         private void Place(Control control, int column, int row)
@@ -269,27 +275,15 @@ namespace DroneMissionManager.Pages
             layout.Controls.Add(control, column, row);
         }
 
-        private static TableLayoutPanel SideBySide(Control left, Control right)
-        {
-            TableLayoutPanel row = new() { ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
-            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            left.Margin = right.Margin = new Padding(5);
-            row.Controls.Add(left, 0, 0);
-            row.Controls.Add(right, 1, 0);
-            return row;
-        }
-
         private void ArrangeLayout()
         {
             // Sayfa kısa ise içerik ezilmez, dikey kaydırma açılır.
             Rectangle area = scroller.ClientRectangle;
             int width = area.Width - 2 * SideMargin;
-            tiles.ArrangeTiles(width);
+            tiles.Arrange(width);
             int minimum = tiles.RequiredHeight + UiKit.Scale(MinimumContentHeight);
             if (minimum > area.Height - 2 * TopMargin)
-                tiles.ArrangeTiles(width -= SystemInformation.VerticalScrollBarWidth);
+                tiles.Arrange(width -= SystemInformation.VerticalScrollBarWidth);
             layout.RowStyles[0].Height = tiles.RequiredHeight + 6;
 
             int height = Math.Max(area.Height - 2 * TopMargin, minimum);

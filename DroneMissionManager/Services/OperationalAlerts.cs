@@ -40,24 +40,17 @@ public static class OperationalAlerts
     public static IEnumerable<string> MissionWarnings(
         Mission mission, IEnumerable<Mission> missions, DateTime now)
     {
-        if (!IsOpen(mission))
+        if (!mission.IsOpen)
             yield break;
 
         if (mission.PlannedEndDate < now)
             yield return "Bitiş tarihi geçti, görev hâlâ açık";
         if (mission.DroneId == null)
             yield return "Göreve İHA atanmadı";
-        if (mission.Drone?.Status == "Maintenance")
+        if (mission.Drone?.IsInMaintenance == true)
             yield return "Atanan İHA bakımda";
 
-        Mission? conflict = missions.FirstOrDefault(other =>
-            other.Id != mission.Id && IsOpen(other) &&
-            mission.DroneId != null && other.DroneId == mission.DroneId &&
-            other.PlannedStartDate < mission.PlannedEndDate &&
-            mission.PlannedStartDate < other.PlannedEndDate);
-        if (conflict != null)
+        if (mission.FindConflict(missions) is Mission conflict)
             yield return $"Aynı İHA aynı saatte başka görevde: {conflict.Name}";
     }
-
-    private static bool IsOpen(Mission mission) => mission.Status is "Planned" or "In Progress";
 }

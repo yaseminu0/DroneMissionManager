@@ -9,8 +9,8 @@ internal static class SplashScreen
     {
         FluentSplashScreenOptions options = new()
         {
-            Title = "Drone Mission Control",
-            Subtitle = "İHA Görev Planlama ve Uçuş Kayıt Yönetimi",
+            Title = "DroneMissionManager",
+            Subtitle = "Commercial UAV Fleet & Mission Management",
             LeftFooter = $"Sürüm {Application.ProductVersion.Split('+')[0]}",
             RightFooter = "Yükleniyor...",
             LoadingIndicatorType = FluentLoadingIndicatorType.Dots,
