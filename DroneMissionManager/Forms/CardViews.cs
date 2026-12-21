@@ -254,7 +254,7 @@ internal static class FlightTrack
         CardViews.AddComputed<FlightRow>(view, "TimeRange",
             row => $"{row.Takeoff:HH:mm} - {(row.Landing is DateTime end ? end.ToString("HH:mm") : "sürüyor")}");
         CardViews.AddComputed<FlightRow>(view, "DurationText",
-            row => row.Landing == null ? "● İniş bekliyor" : $"{row.Minutes:0} dk");
+            row => row.Landing == null ? "● İniş bekliyor" : Common.DisplayText.ShortDuration(row.Minutes));
         CardViews.AddComputed<FlightRow>(view, "DayText", row => $"{row.Takeoff:dd.MM.yyyy}");
         CardViews.AddComputed<FlightRow>(view, "Number", row => $"Uçuş {row.Id}");
         CardViews.OnItem<FlightRow>(view, (card, row) =>

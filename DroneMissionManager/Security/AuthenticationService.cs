@@ -41,33 +41,58 @@ public sealed class AuthenticationService
         return true;
     }
 
+    // Beklenen hatalar (yanlış parola, kilit, kapalı hesap) istisna değil sonuç olarak döner:
+    // arka plan görevinde fırlatılan istisna hata ayıklayıcıyı durdurmaz, uygulama da hiç kırılmaz.
+    public SignInResult TrySignIn(string login, string password)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(login))
+                return SignInResult.Fail("Kullanıcı adınızı veya e-postanızı yazın.");
+            if (string.IsNullOrEmpty(password))
+                return SignInResult.Fail("Parolanızı yazın.");
+            if (DateTime.UtcNow < lockedUntil)
+                return SignInResult.Fail(
+                    $"Çok fazla hatalı deneme. {Math.Ceiling((lockedUntil - DateTime.UtcNow).TotalSeconds)} saniye sonra tekrar deneyin.");
+
+            string name = User.Normalize(login);
+            using AppDbContext db = new();
+            User? user = db.Users.SingleOrDefault(u => u.Username == name || u.Email == name);
+
+            if (!PasswordHasher.Verify(password, user?.PasswordHash ?? UnknownUserHash.Value) || user == null)
+            {
+                RegisterFailure();
+                return SignInResult.Fail(WrongCredentials);
+            }
+            if (!user.IsActive)
+                return SignInResult.Fail("Bu hesap devre dışı. Yöneticinize başvurun.");
+
+            failures = 0;
+            user.LastLoginAt = DateTime.UtcNow;
+            db.SaveChanges();
+            UserSession.Start(user, password == DefaultPassword);
+            return SignInResult.Ok(user);
+        }
+        catch (Exception exception)
+        {
+            return SignInResult.Fail(ErrorMessages.From(exception));
+        }
+    }
+
+    public const string WrongCredentials = "Kullanıcı adı/e-posta veya parola hatalı.";
+
+    // Testler ve eski çağrılar için: başarısızlıkta BusinessRuleException fırlatır.
     public User SignIn(string login, string password)
     {
-        if (string.IsNullOrWhiteSpace(login))
-            throw new InputValidationException("Kullanıcı adınızı veya e-postanızı yazın.");
-        if (password.Length == 0)
-            throw new InputValidationException("Parolanızı yazın.");
-        if (DateTime.UtcNow < lockedUntil)
-            throw new BusinessRuleException(
-                $"Çok fazla hatalı deneme. {Math.Ceiling((lockedUntil - DateTime.UtcNow).TotalSeconds)} saniye sonra tekrar deneyin.");
+        SignInResult result = TrySignIn(login, password);
+        return result.User ?? throw new BusinessRuleException(result.Error ?? WrongCredentials);
+    }
 
-        string name = User.Normalize(login);
-        using AppDbContext db = new();
-        User? user = db.Users.SingleOrDefault(u => u.Username == name || u.Email == name);
-
-        if (!PasswordHasher.Verify(password, user?.PasswordHash ?? UnknownUserHash.Value) || user == null)
-        {
-            RegisterFailure();
-            throw new BusinessRuleException("Kullanıcı adı veya parola hatalı.");
-        }
-        if (!user.IsActive)
-            throw new BusinessRuleException("Bu hesap devre dışı. Yöneticinize başvurun.");
-
+    // Parola sıfırlama sonrası kilit kalkar.
+    internal static void ClearFailures()
+    {
         failures = 0;
-        user.LastLoginAt = DateTime.UtcNow;
-        db.SaveChanges();
-        UserSession.Start(user, password == DefaultPassword);
-        return user;
+        lockedUntil = DateTime.MinValue;
     }
 
     public void ChangePassword(string current, string next)
@@ -93,4 +118,11 @@ public sealed class AuthenticationService
         failures = 0;
         lockedUntil = DateTime.UtcNow + LockDuration;
     }
+}
+
+public sealed record SignInResult(User? User, string? Error)
+{
+    public bool Succeeded => User != null;
+    public static SignInResult Ok(User user) => new(user, null);
+    public static SignInResult Fail(string error) => new(null, error);
 }

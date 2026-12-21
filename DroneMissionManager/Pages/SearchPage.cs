@@ -61,17 +61,23 @@ namespace DroneMissionManager.Pages
             view.OptionsBehavior.AutoExpandAllGroups = true;
             view.OptionsView.ShowGroupedColumns = false;
             view.GroupRowHeight = UiKit.Scale(34);
-            view.Appearance.GroupRow.Font = AppFonts.Heading(10.5F);
+            view.Appearance.GroupRow.Font = AppFonts.Body(10.5F, FontStyle.Bold);
             view.Appearance.GroupRow.Options.UseFont = true;
+            // Tek tıklama kaydı kendi sayfasında açar; satırın üzerinde el imleci görünür.
             view.RowClick += (sender, e) =>
             {
-                if (e.Clicks == 2 && view.GetRow(e.RowHandle) is SearchResult row)
+                if (e.Button == MouseButtons.Left && view.GetRow(e.RowHandle) is SearchResult row)
                     navigate(row.Page, row.Id);
+            };
+            view.MouseMove += (sender, e) =>
+            {
+                var hit = view.CalcHitInfo(e.Location);
+                grid.Cursor = hit.InDataRow && view.GetRow(hit.RowHandle) is SearchResult ? Cursors.Hand : Cursors.Default;
             };
 
             empty = DashboardCharts.Empty("");
             emptyText = (LabelControl)empty;
-            results = new CardPanel("Sonuçlar", grid) { Note = "Kaydı açmak için çift tıklayın" };
+            results = new CardPanel("Sonuçlar", grid) { Note = "Kaydı açmak için satıra tıklayın" };
             results.Controls.Add(empty);
 
             Controls.Add(results);

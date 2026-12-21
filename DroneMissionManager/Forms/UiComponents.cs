@@ -25,7 +25,7 @@ internal sealed class PageHeader : PanelControl, IThemeAware
         Subtitle.AutoSizeMode = LabelAutoSizeMode.None;
         UiTheme.ConfigureLabel(Subtitle, 9.5F, FontStyle.Regular, UiTheme.TextSecondaryDark);
 
-        Context.Text = "DRONE MISSION CONTROL";
+        Context.Text = "DRONEMISSIONMANAGER";
         Context.Dock = DockStyle.Fill;
         Context.AutoSizeMode = LabelAutoSizeMode.None;
         Context.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Far;

@@ -51,6 +51,21 @@ internal static class UiKit
         SetColumns(view, columns);
         view.CustomDrawCell += (sender, e) =>
         {
+            // Boş sütun filtresi hücresinde silik bir "süz..." ipucu görünür.
+            if (e.RowHandle == GridControl.AutoFilterRowHandle)
+            {
+                // Filtre satırı seçili satır gibi boyanmaz.
+                e.Appearance.BackColor = UiTheme.SurfaceDarkElevated;
+                e.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+                if (!string.IsNullOrEmpty(e.DisplayText))
+                    return;
+                e.DefaultDraw();
+                TextRenderer.DrawText(e.Graphics, "süz...", AppFonts.Body(8.5F, FontStyle.Italic),
+                    Rectangle.Inflate(e.Bounds, -Scale(6), 0), Color.FromArgb(150, UiTheme.TextSecondaryDark),
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                e.Handled = true;
+                return;
+            }
             if (e.Column.FieldName is "Status" or "EventType" or "State" or "Priority")
                 StatusStyle.DrawCell(sender, e);
             else if (e.Column.FieldName is "Battery" or "Elapsed")
@@ -70,10 +85,13 @@ internal static class UiKit
             column.MinWidth = Scale(48);
             if (spec.Field is "Name" or "Drone" or "Location" or "Mission" or "Model" or "FullName" or "Message" or "Title" or "Email" or "Role")
                 column.MinWidth = Scale(120);   // adlar üç harfe inmesin
-            if (spec.Field == "Id")
-                column.MaxWidth = Scale(64);
             if (spec.Field is "Status" or "EventType" or "State" or "Priority")
                 column.MinWidth = Scale(118);   // durum etiketi okunabilsin
+            // Başlık hiçbir zaman "Uçu..." gibi kesilmez.
+            Font header = AppFonts.Body(9.5F, FontStyle.Bold);   // önbellekteki yazı tipi; atılmaz
+            column.MinWidth = Math.Max(column.MinWidth, TextRenderer.MeasureText(spec.Caption, header).Width + Scale(26));
+            if (spec.Field == "Id")
+                column.MaxWidth = Math.Max(column.MinWidth, Scale(64));
             if (spec.IsDate)
             {
                 column.DisplayFormat.FormatType = FormatType.DateTime;

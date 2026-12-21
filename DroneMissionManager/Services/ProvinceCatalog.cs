@@ -10,13 +10,30 @@ public sealed record Province(string Name, double Latitude, double Longitude, Li
 
 public sealed record ProvinceMissions(Province Province, List<Mission> Missions);
 
-// Haritadaki bir nokta: il merkezi veya Elazığ'ın bir ilçe merkezi.
+// Haritadaki bir nokta: il merkezi, Elazığ'ın bir ilçe merkezi, mahallesi veya önemli bir yeri.
+// Koordinatlar OpenStreetMap'teki sabit yerlerdir; İHA'nın canlı konumu değildir.
 public sealed record MapPlace(string Name, double Latitude, double Longitude, Province Province, bool IsDistrict)
 {
-    public string Label => IsDistrict ? $"{Province.Name} / {Name} ilçe merkezi" : $"{Name} il merkezi";
+    public string? District { get; init; }       // mahalle ve yerlerde ilçe adı ("Merkez", "Keban"...)
+    public bool IsLandmark { get; init; }
+    public bool IsNeighborhood => District != null && !IsLandmark;
+
+    public string Label =>
+        IsLandmark ? $"{Name} ({Province.Name} / {District})"
+        : IsNeighborhood ? $"{Province.Name} / {District} / {Name} mahallesi"
+        : IsDistrict ? $"{Province.Name} / {Name} ilçe merkezi" : $"{Name} il merkezi";
+
+    // Konum kutusunda kullanılan yazım: "Elazığ / Merkez / Harput"
+    public string? PathOverride { get; init; }   // il merkezi: "Elazığ / Merkez"
+
+    public string Path => PathOverride ?? (District != null ? $"{Province.Name} / {District} / {Name}"
+        : IsDistrict ? $"{Province.Name} / {Name}" : Name);
 }
 
 public sealed record PlaceMissions(MapPlace Place, List<Mission> Missions);
+
+// "Kalkış → Hedef" biçimindeki konumdan çıkarılan planlanan rota (canlı GPS değildir).
+public sealed record MissionRoute(Mission Mission, MapPlace Origin, MapPlace Destination);
 
 public sealed record RegionShape(string Name, List<List<(double Lat, double Lon)>> Rings)
 {
@@ -27,7 +44,7 @@ public sealed record RegionShape(string Name, List<List<(double Lat, double Lon)
 // göl merkezleri gibi sabit coğrafi yerlerdir; İHA konumu değildir.
 public sealed record RegionMap(
     MapPlace Center, List<RegionShape> Provinces, List<RegionShape> Lakes,
-    List<(bool Main, List<(double Lat, double Lon)> Line)> Roads, List<MapPlace> Districts);
+    List<(bool Main, List<(double Lat, double Lon)> Line)> Roads, List<MapPlace> Districts, List<MapPlace> Places);
 
 // Görevlerin konumu metindir, koordinat tutulmaz. Metinde il adı geçiyorsa görev
 // o ilin merkezinde gösterilir; geçmiyorsa haritaya konmaz, tahmin yürütülmez.
@@ -49,15 +66,61 @@ public static class ProvinceCatalog
     private static readonly Lazy<RegionMap> LazyRegion = new(LoadRegion);
     public static RegionMap Region => LazyRegion.Value;
 
-    // Konum kutusunun önerileri: Elazığ ilçeleri ve bütün iller.
+    public const string RouteArrow = " → ";
+    private static readonly StringComparer Turkish = StringComparer.Create(CultureInfo.GetCultureInfo("tr-TR"), true);
+
+    // Konum kutusunun önerileri: il / ilçe / mahalle ve önemli yerler, sonra bütün iller.
     public static IEnumerable<string> Suggestions =>
         Region.Districts.Select(d => $"Elazığ / {d.Name}").Prepend("Elazığ / Merkez")
-            .Concat(All.Select(p => p.Name).Where(n => n != "Elazığ").OrderBy(n => n, StringComparer.Create(CultureInfo.GetCultureInfo("tr-TR"), true)));
+            .Concat(Region.Places.Where(p => p.IsLandmark).Select(p => p.Path))
+            .Concat(Region.Places.Where(p => p.IsNeighborhood).OrderBy(p => p.District != "Merkez").ThenBy(p => p.Path, Turkish).Select(p => p.Path))
+            .Concat(All.Select(p => p.Name).Where(n => n != "Elazığ").OrderBy(n => n, Turkish));
 
-    // Konum metnindeki il, Elazığ için ilçe de aranır. "Maden" gibi genel bir kelime
-    // ilçe sayılmak için metinde Elazığ da geçmelidir.
-    public static MapPlace? Locate(string? location)
+    // "Kalkış → Hedef" biçimi; ok yoksa konumun tamamı hedeftir.
+    public static (string? Origin, string Destination) SplitRoute(string? location)
     {
+        string text = location ?? "";
+        foreach (string arrow in new[] { "→", "->", "=>" })
+        {
+            int index = text.IndexOf(arrow, StringComparison.Ordinal);
+            if (index > 0)
+                return (text[..index].Trim(), text[(index + arrow.Length)..].Trim());
+        }
+        return (null, text.Trim());
+    }
+
+    public static string JoinRoute(string? origin, string destination) =>
+        string.IsNullOrWhiteSpace(origin) ? destination.Trim() : origin.Trim() + RouteArrow + destination.Trim();
+
+    // Kalkış ve hedefin ikisi de haritada bulunursa planlanan rota döner.
+    public static MissionRoute? Route(Mission mission)
+    {
+        (string? origin, string destination) = SplitRoute(mission.Location);
+        if (origin == null)
+            return null;
+        MapPlace? from = LocatePoint(origin), to = LocatePoint(destination);
+        return from != null && to != null && from.Path != to.Path ? new MissionRoute(mission, from, to) : null;
+    }
+
+    // Görevin haritadaki yeri hedef noktasıdır.
+    public static MapPlace? Locate(string? location) => LocatePoint(SplitRoute(location).Destination);
+
+    // Konum metnindeki il; Elazığ için ilçe, mahalle ve önemli yer de aranır. "Maden" veya
+    // "Cumhuriyet" gibi genel kelimeler için metinde Elazığ da geçmelidir. Önemli yerlerin
+    // adları (Harput Kalesi, Keban Barajı...) tek başına da tanınır.
+    private static MapPlace? LocatePoint(string? location)
+    {
+        string text = " " + Normalize(location ?? "") + " ";
+        bool mentionsElazig = text.Contains(" elazig ");
+        MapPlace? place = Region.Places
+            .Where(p => text.Contains(" " + Normalize(p.Name).Trim() + " ") && (p.IsLandmark || mentionsElazig))
+            .OrderByDescending(p => p.District != null && text.Contains(" " + Normalize(p.District).Trim() + " "))
+            .ThenByDescending(p => p.IsLandmark)
+            .ThenByDescending(p => p.Name.Length)
+            .FirstOrDefault();
+        if (place != null)
+            return place;
+
         Province? province = Find(location);
         string[] words = Normalize(location ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         bool elazig = province?.Name == Region.Center.Province.Name;
@@ -76,7 +139,7 @@ public static class ProvinceCatalog
     public static List<PlaceMissions> GroupByPlace(IEnumerable<Mission> missions) =>
         missions.Select(mission => (Mission: mission, Place: Locate(mission.Location)))
             .Where(item => item.Place != null)
-            .GroupBy(item => (item.Place!.Name, item.Place.IsDistrict))
+            .GroupBy(item => item.Place!.Label)
             .Select(group => new PlaceMissions(group.First().Place!, group.Select(item => item.Mission).ToList()))
             .ToList();
 
@@ -92,7 +155,7 @@ public static class ProvinceCatalog
     }
 
     public static List<ProvinceMissions> Group(IEnumerable<Mission> missions) =>
-        missions.Select(mission => (Mission: mission, Province: Find(mission.Location)))
+        missions.Select(mission => (Mission: mission, Province: Find(SplitRoute(mission.Location).Destination)))
             .Where(item => item.Province != null)
             .GroupBy(item => item.Province!)
             .Select(group => new ProvinceMissions(group.Key, group.Select(item => item.Mission).ToList()))
@@ -129,13 +192,23 @@ public static class ProvinceCatalog
             }).ToList();
 
         return new RegionMap(
-            new MapPlace("Elazığ", center.GetProperty("lat").GetDouble(), center.GetProperty("lon").GetDouble(), elazig, false),
+            new MapPlace("Elazığ", center.GetProperty("lat").GetDouble(), center.GetProperty("lon").GetDouble(), elazig, false)
+                { PathOverride = "Elazığ / Merkez" },
             Shapes("provinces"), Shapes("lakes"),
             root.GetProperty("roads").EnumerateArray()
                 .Select(item => (item.GetProperty("main").GetBoolean(), Points(item.GetProperty("line")))).ToList(),
             root.GetProperty("districts").EnumerateArray().Select(item => new MapPlace(
                 item.GetProperty("name").GetString()!, item.GetProperty("lat").GetDouble(),
-                item.GetProperty("lon").GetDouble(), elazig, true)).ToList());
+                item.GetProperty("lon").GetDouble(), elazig, true)).ToList(),
+            root.TryGetProperty("places", out JsonElement places)
+                ? places.EnumerateArray().Select(item => new MapPlace(
+                    item.GetProperty("name").GetString()!, item.GetProperty("lat").GetDouble(),
+                    item.GetProperty("lon").GetDouble(), elazig, false)
+                {
+                    District = item.GetProperty("district").GetString(),
+                    IsLandmark = item.GetProperty("kind").GetString() == "yer"
+                }).ToList()
+                : new List<MapPlace>());
     }
 
     private static List<Province> Load()

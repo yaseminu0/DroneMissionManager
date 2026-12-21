@@ -46,4 +46,13 @@ public static class DisplayText
         TimeSpan span = TimeSpan.FromMinutes(Math.Round(minutes));
         return $"{(int)span.TotalHours} saat {span.Minutes} dakika";
     }
+
+    // Tablo ve kartlar için kısa biçim: "57 dk", "1 sa 52 dk".
+    public static string ShortDuration(double minutes)
+    {
+        TimeSpan span = TimeSpan.FromMinutes(Math.Round(minutes));
+        if (span.TotalHours < 1)
+            return $"{span.Minutes} dk";
+        return span.Minutes == 0 ? $"{(int)span.TotalHours} sa" : $"{(int)span.TotalHours} sa {span.Minutes} dk";
+    }
 }

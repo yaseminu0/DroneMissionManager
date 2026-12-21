@@ -395,5 +395,52 @@ internal static class UiTheme
         view.ColumnPanelRowHeight = 42;
         view.OptionsView.EnableAppearanceEvenRow = true;
         view.OptionsView.EnableAppearanceOddRow = true;
+        view.OptionsFilter.AllowAutoFilterConditionChange = DevExpress.Utils.DefaultBoolean.False;
+        // Fareyle üzerine gelinen satır hafifçe vurgulanır.
+        view.OptionsSelection.EnableAppearanceHotTrackedRow = DevExpress.Utils.DefaultBoolean.True;
+        view.Appearance.HotTrackedRow.BackColor = SurfaceDarkHover;
+        view.Appearance.HotTrackedRow.Options.UseBackColor = true;
+        AttachEmptyState(view);
+    }
+
+    // Boş tabloda düz beyaz alan yerine kısa bir açıklama gösterilir.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GridView, System.Runtime.CompilerServices.StrongBox<string>> EmptyStates = new();
+    private const string DefaultEmptyDetail = "Yeni Kayıt komutuyla ilk kaydı ekleyebilirsiniz.";
+
+    // Kayıt eklenemeyen tablolar (ör. oturum günlüğü) kendi açıklamasını verir.
+    public static void SetEmptyDetail(GridView view, string detail)
+    {
+        AttachEmptyState(view);
+        if (EmptyStates.TryGetValue(view, out var box))
+            box.Value = detail;
+    }
+
+    public static void AttachEmptyState(GridView view)
+    {
+        if (EmptyStates.TryGetValue(view, out _))
+            return;
+        var text = new System.Runtime.CompilerServices.StrongBox<string>(DefaultEmptyDetail);
+        EmptyStates.Add(view, text);
+        view.CustomDrawEmptyForeground += (sender, e) =>
+        {
+            if (view.RowCount > 0)
+                return;
+            bool filtered = !string.IsNullOrEmpty(view.FindFilterText) || !string.IsNullOrEmpty(view.ActiveFilterString);
+            string title = filtered ? "Eşleşen kayıt yok" : "Henüz kayıt yok";
+            string detail = filtered ? "Arama veya filtre ölçütlerini değiştirin." : text.Value ?? DefaultEmptyDetail;
+            Rectangle area = e.Bounds;
+            int icon = UiKit.Scale(30), top = area.Top + Math.Max(UiKit.Scale(14), (area.Height - UiKit.Scale(84)) / 2);
+            using (Image image = DevExpress.Utils.Svg.SvgBitmap.Create(AppIcons.Get(filtered ? AppIcons.Search : AppIcons.Table, TextSecondaryDark))
+                       .Render(new Size(icon, icon), null, DevExpress.Utils.DefaultBoolean.True, DevExpress.Utils.DefaultBoolean.False))
+                e.Graphics.DrawImage(image, area.Left + (area.Width - icon) / 2, top, icon, icon);
+            TextRenderer.DrawText(e.Graphics, title, AppFonts.Body(10F, FontStyle.Bold),
+                new Rectangle(area.Left, top + icon + UiKit.Scale(8), area.Width, UiKit.Scale(20)), TextPrimaryDark,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+            if (view.GridControl.Height > UiKit.Scale(150))
+                TextRenderer.DrawText(e.Graphics, detail, AppFonts.Body(9F),
+                    new Rectangle(area.Left, top + icon + UiKit.Scale(30), area.Width, UiKit.Scale(18)), TextSecondaryDark,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+            e.Handled = true;
+        };
     }
 }

@@ -65,7 +65,7 @@ internal sealed class KpiStrip : Control, IThemeAware
         if (index != hot)
         {
             hot = index;
-            Cursor = index >= 0 ? Cursors.Hand : Cursors.Default;
+            Cursor = index >= 0 && tiles[index].TargetPage.Length > 0 ? Cursors.Hand : Cursors.Default;
             Invalidate();
         }
         base.OnMouseMove(e);
@@ -81,7 +81,7 @@ internal sealed class KpiStrip : Control, IThemeAware
     protected override void OnMouseClick(MouseEventArgs e)
     {
         int index = bounds.FindIndex(r => r.Contains(e.Location));
-        if (index >= 0)
+        if (index >= 0 && tiles[index].TargetPage.Length > 0)
             navigate(tiles[index].TargetPage);
         base.OnMouseClick(e);
     }
@@ -93,7 +93,7 @@ internal sealed class KpiStrip : Control, IThemeAware
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         for (int i = 0; i < Math.Min(tiles.Count, bounds.Count); i++)
-            DrawCard(g, tiles[i], bounds[i], i == hot);
+            DrawCard(g, tiles[i], bounds[i], i == hot && tiles[i].TargetPage.Length > 0);
     }
 
     private static void DrawCard(Graphics g, DashboardTile tile, Rectangle box, bool hot)
@@ -125,11 +125,15 @@ internal sealed class KpiStrip : Control, IThemeAware
         int textWidth = badge.Left - box.X - pad - 4;
         string title = tile.Title.ToUpper(new System.Globalization.CultureInfo("tr-TR"));
         Font titleFont = AppFonts.Body(8F, FontStyle.Bold);
-        for (float size = 7.5F; size >= 7F && TextRenderer.MeasureText(title, titleFont).Width > textWidth; size -= 0.5F)
+        for (float size = 7.5F; size >= 6.5F && TextRenderer.MeasureText(title, titleFont).Width > textWidth; size -= 0.5F)
             titleFont = AppFonts.Body(size, FontStyle.Bold);
         TextRenderer.DrawText(g, title, titleFont, new Rectangle(box.X + pad, box.Y + pad - 2, textWidth, UiKit.Scale(18)),
             UiTheme.TextSecondaryDark, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        // Değer simgenin altına taşmasın: sığmazsa yazı küçülür.
         Font valueFont = AppFonts.Heading(compact ? 17F : 21F);
+        for (float size = (compact ? 17F : 21F) - 1F; size >= 12F &&
+             TextRenderer.MeasureText(g, tile.Value, valueFont, Size.Empty, TextFormatFlags.NoPadding).Width > textWidth + 2; size -= 1F)
+            valueFont = AppFonts.Heading(size);
         int valueTop = box.Y + pad + UiKit.Scale(17);
         TextRenderer.DrawText(g, tile.Value, valueFont, new Point(box.X + pad - 2, valueTop),
             UiTheme.TextPrimaryDark, TextFormatFlags.NoPadding);

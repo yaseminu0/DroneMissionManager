@@ -18,6 +18,7 @@ namespace DroneMissionManager.Forms
 
         private readonly TextEdit name = new();
         private readonly ComboBoxEdit location = new();
+        private readonly ComboBoxEdit origin = new();
         private readonly MemoEdit description = new();
         private readonly DateEdit start = UiKit.CreateDateTime();
         private readonly DateEdit end = UiKit.CreateDateTime();
@@ -30,12 +31,23 @@ namespace DroneMissionManager.Forms
         public MissionForm() : base(new MissionRepository())
         {
             name.Properties.NullValuePrompt = "Örn. Keban Barajı kıyı denetimi";
-            location.Properties.NullValuePrompt = "İl / ilçe yazın veya listeden seçin";
-            location.Properties.TextEditStyle = TextEditStyles.Standard;   // serbest metin de yazılabilir
-            location.Properties.Items.AddRange(ProvinceCatalog.Suggestions.ToArray());
+            // Konum: il / ilçe / mahalle veya önemli yer. Kalkış noktası yazılırsa harita
+            // kalkıştan hedefe planlanan rotayı çizer (canlı GPS değildir). İkisi tek alanda
+            // "Kalkış → Hedef" olarak saklanır; veritabanı şeması değişmez.
+            string[] places = ProvinceCatalog.Suggestions.ToArray();
+            foreach (ComboBoxEdit edit in new[] { location, origin })
+            {
+                edit.Properties.TextEditStyle = TextEditStyles.Standard;   // serbest metin de yazılabilir
+                edit.Properties.Items.AddRange(places);
+                edit.Properties.DropDownRows = 14;
+                edit.Properties.AutoComplete = true;
+            }
+            location.Properties.NullValuePrompt = "Örn. Elazığ / Merkez / Harput Kalesi";
+            origin.Properties.NullValuePrompt = "Boş bırakılabilir · örn. Elazığ / Merkez";
 
             AddField(General, "Görev Adı", name);
-            AddField(General, "Konum (il / ilçe)", location);
+            AddField(General, "Hedef Konum (il / ilçe / mahalle)", location);
+            AddField(General, "Kalkış Noktası (isteğe bağlı · rota için)", origin);
             AddField(General, "Görev Talimatı ve Açıklama", description);
             AddField(Schedule, "Atanan İHA", drone);
             AddField(Schedule, "Başlangıç Zamanı", start);
@@ -125,7 +137,11 @@ namespace DroneMissionManager.Forms
                         Html.Badge(DisplayText.Translate(DisplayText.MissionStatuses, active.Status),
                             StatusStyle.KindOf(DisplayText.Translate(DisplayText.MissionStatuses, active.Status))) +
                         Html.Field("İHA", assigned == null ? "Atanmadı" : $"{assigned.Model} · %{assigned.BatteryLevel:0} batarya") +
-                        Html.Field("Konum", active.Location) +
+                        Html.Field("Konum", ProvinceCatalog.SplitRoute(active.Location).Destination) +
+                        (ProvinceCatalog.Route(active) is MissionRoute route
+                            ? Html.Field("Planlanan rota", $"{route.Origin.Name} → {route.Destination.Name}") +
+                              "<div class='muted'>Rota düz çizgidir · canlı GPS bağlı değil</div>"
+                            : "") +
                         Html.Field("Zaman", $"{active.PlannedStartDate:dd.MM HH:mm} - {active.PlannedEndDate:dd.MM HH:mm}") +
                         (elapsed is double value
                             ? "<div class='row between' style='margin-top: 10px;'><div class='muted'>Planlanan sürenin geçen kısmı</div>" +
@@ -189,13 +205,25 @@ namespace DroneMissionManager.Forms
             else if (assigned?.IsInMaintenance == true && draft.IsOpen)
                 Editor.SetNotice("Seçilen İHA şu anda bakımda; görev zamanına kadar hazır olmalıdır.", StatusKind.Warning);
             else
-                Editor.SetNotice("Zamanlama ve İHA uygunluğu doğrulandı: çakışan görev yok.", StatusKind.Good);
+                Editor.SetNotice("Zamanlama ve İHA uygunluğu doğrulandı: çakışan görev yok." + PlaceNote(), StatusKind.Good);
+        }
+
+        // Yazılan konumun haritada nereye düştüğü; bulunamazsa bu da söylenir.
+        private string PlaceNote()
+        {
+            string text = ProvinceCatalog.JoinRoute(origin.Text, location.Text);
+            if (location.Text.Trim().Length == 0)
+                return "";
+            if (ProvinceCatalog.Route(new Mission { Location = text }) is MissionRoute route)
+                return $"\nRota: {route.Origin.Path} → {route.Destination.Path}";
+            MapPlace? place = ProvinceCatalog.Locate(text);
+            return place == null ? "\nKonum haritada bulunamadı; il adı yazın." : $"\nHaritada: {place.Label}";
         }
 
         protected override Mission ReadInputs() => new()
         {
             Name = name.Text.Trim(),
-            Location = location.Text.Trim(),
+            Location = ProvinceCatalog.JoinRoute(origin.Text, location.Text),
             Description = description.Text.Trim(),
             PlannedStartDate = UiKit.ReadDate(start)
                 ?? throw new InputValidationException("Başlangıç tarihini seçin."),
@@ -208,7 +236,9 @@ namespace DroneMissionManager.Forms
         protected override void ShowInputs(Mission mission)
         {
             name.Text = mission.Name;
-            location.Text = mission.Location;
+            (string? from, string to) = ProvinceCatalog.SplitRoute(mission.Location);
+            origin.Text = from ?? "";
+            location.Text = to;
             description.Text = mission.Description;
             start.EditValue = mission.PlannedStartDate;
             end.EditValue = mission.PlannedEndDate;
@@ -220,6 +250,7 @@ namespace DroneMissionManager.Forms
         {
             name.Text = "";
             location.Text = "";
+            origin.Text = "";
             description.Text = "";
             DateTime hour = DateTime.Now.Date.AddHours(DateTime.Now.Hour + 1);
             start.EditValue = hour;

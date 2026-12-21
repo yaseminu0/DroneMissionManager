@@ -37,18 +37,21 @@ namespace DroneMissionManager.Pages
         private static string CodeOfLane(string lane) => lane == FleetLane ? "Available" : StatusCode(lane);
 
         private const string Body = """
-            <div class='cell'><div class='kanban' id='card'><div class='inner'>
-              <div class='row between'><div class='title name'>${Model}</div><div class='badge' id='priority'>${Priority}</div></div>
-              <div class='row between'><div class='muted'>${SerialNumber}</div><div class='muted'>${Status}</div></div>
-              <div class='row between' style='margin-top: 8px;'><div>${BatteryText}</div><div class='muted'>${Usage}</div></div>
-              <div class='track' id='battery' style='margin-top: 8px;'></div>
+            <div class='cell'><div class='kanban' id='card'><div class='strip' id='strip'></div><div class='inner'>
+              <div class='title name'>${Model}</div>
+              <div class='row between'><div class='muted name'>${SerialNumber}</div><div class='muted' style='margin-left: 6px;'>${Usage}</div></div>
+              <div class='row between' style='margin-top: 8px;'><div class='badge' id='priority'>${Priority}</div><div class='muted name' style='margin-left: 8px;'>${Status}</div></div>
+              <div class='name' style='margin-top: 8px;'><b>${BatteryText}</b></div>
+              <div class='track' id='battery' style='margin-top: 4px;'></div>
             </div></div></div>
             """;
 
         private const string Styles = """
             .cell { width: 100%; height: 100%; display: flex; flex-direction: row; }
-            .kanban { flex-grow: 1; margin: 1px 3px 3px 1px; display: flex; flex-direction: column; background-color: %raised%; border: 1px solid %border%; border-radius: 10px; font-size: 13px; color: %text%; }
-            .inner { padding: 12px 14px; display: flex; flex-direction: column; }
+            .kanban { flex-grow: 1; margin: 1px 3px 3px 1px; display: flex; flex-direction: row; background-color: %raised%; border: 1px solid %border%; border-radius: 10px; font-size: 13px; color: %text%; }
+            .inner { flex-grow: 1; padding: 11px 12px 11px 10px; display: flex; flex-direction: column; }
+            .strip { width: 4px; min-width: 4px; min-height: 120px; margin: 12px 0px 12px 9px; border-radius: 2px; background-color: %border%; }
+            .stripCritical { background-color: %critical%; } .stripWarning { background-color: %warning%; } .stripNeutral { background-color: %info%; }
             .kanban:hover { border: 1px solid %info%; }
             .normal { background-color: %raised%; }
             .selected { border: 1px solid %info%; background-color: %selected%; }
@@ -118,7 +121,7 @@ namespace DroneMissionManager.Pages
         {
             board.OptionsTiles.LayoutMode = TileViewLayoutMode.Kanban;
             board.OptionsTiles.Orientation = Orientation.Horizontal;   // sütunlar yan yana
-            board.OptionsTiles.ItemSize = UiKit.Scale(212, 112);
+            board.OptionsTiles.ItemSize = UiKit.Scale(212, 138);
             board.OptionsTiles.GroupTextPadding = new Padding(8, 6, 8, 6);
             board.OptionsBehavior.Editable = true;   // durum alanı sürüklemeyle değişir
             board.OptionsDragDrop.AllowDrag = true;
@@ -133,6 +136,9 @@ namespace DroneMissionManager.Pages
                 CardViews.SetBattery(element, card.Battery);
                 if (element.FindElementById("priority") is { } tag)
                     tag.ClassName = $"badge {card.PriorityKind}";
+                // Sol şerit önceliğin rengidir: kırmızı acil, sarı yüksek, mavi normal.
+                if (element.FindElementById("strip") is { } strip)
+                    strip.ClassName = $"strip strip{card.PriorityKind}";
             });
             board.ItemClick += (sender, e) => Select(board.GetRow(e.Item.RowHandle) as DroneCard);
             board.BeforeItemDrop += (sender, e) =>
@@ -160,8 +166,9 @@ namespace DroneMissionManager.Pages
         {
             board.OptionsTiles.IndentBetweenGroups = UiKit.Scale(10);
             board.OptionsTiles.Padding = new Padding(UiKit.Scale(6));
-            int lane = (grid.ClientSize.Width - UiKit.Scale(40)) / 5 - UiKit.Scale(12) - board.OptionsTiles.ItemPadding.Horizontal;
-            board.OptionsTiles.ItemSize = new Size(Math.Max(UiKit.Scale(160), lane), UiKit.Scale(112));
+            // Sütun başlığı ve iç boşluklar için sütun başına ek pay bırakılır; beş sütun kesilmeden sığar.
+            int lane = (grid.ClientSize.Width - UiKit.Scale(40)) / 5 - UiKit.Scale(36) - board.OptionsTiles.ItemPadding.Horizontal;
+            board.OptionsTiles.ItemSize = new Size(Math.Max(UiKit.Scale(150), lane), UiKit.Scale(138));
         }
 
         private static string StatusCode(string text) =>
@@ -179,7 +186,7 @@ namespace DroneMissionManager.Pages
                     return new DroneCard
                     {
                         Id = drone.Id, Model = drone.Model, SerialNumber = drone.SerialNumber,
-                        Battery = drone.BatteryLevel, Usage = $"{minutes / 60:0.#} sa uçuş",
+                        Battery = drone.BatteryLevel, Usage = $"{minutes / 60:0.#} sa",
                         Status = DisplayText.Translate(DisplayText.DroneStatuses, drone.Status),
                         Lane = LaneOf(drone.Status), Priority = priority, PriorityKind = kind
                     };
@@ -188,6 +195,14 @@ namespace DroneMissionManager.Pages
             catch (Exception exception)
             {
                 UiKit.ShowError(exception);
+            }
+            // Sütun başlığında kart sayısı; boş sütun "0" ile açıkça görünür.
+            foreach (KanbanGroup group in board.OptionsKanban.Groups)
+            {
+                int count = (grid.DataSource as List<DroneCard>)?.Count(card => card.Lane == (string)group.GroupValue) ?? 0;
+                // "Bakımı Tamamlandı" sütunu dar ekranda kesilmesin diye kısa başlıkla gösterilir.
+                string caption = (string)group.GroupValue == DisplayText.DroneStatuses["Maintenance Completed"] ? "Tamamlandı" : (string)group.GroupValue;
+                group.Caption = $"{caption}  ·  {count}";
             }
             FitLanes();
             board.FocusedRowHandle = GridControl.InvalidRowHandle;
@@ -295,7 +310,7 @@ namespace DroneMissionManager.Pages
             CardViews.SetTemplate(board, Body, Styles);
             board.Appearance.Group.BackColor = UiTheme.Workspace;
             board.Appearance.Group.Options.UseBackColor = true;
-            board.Appearance.GroupText.Font = AppFonts.Heading(11F);
+            board.Appearance.GroupText.Font = AppFonts.Heading(10F);
             board.Appearance.GroupText.ForeColor = UiTheme.TextPrimaryDark;
             board.Appearance.GroupText.Options.UseFont = board.Appearance.GroupText.Options.UseForeColor = true;
         }

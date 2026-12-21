@@ -18,6 +18,9 @@ namespace DroneMissionManager.Forms;
 public interface IRecordPage
 {
     void SelectRecord(int id);
+
+    // Kontrol Panelindeki "+ Yeni Görev" gibi hızlı eylemler boş formu açar.
+    void StartNewRecord() { }
 }
 
 // Kaydedilmemiş değişikliği olan sayfa, kapanmadan önce kullanıcıya sorar.
@@ -324,6 +327,8 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
             "Formdaki değişiklikler kaydedilmedi. Değişiklikler silinsin mi?");
 
     public bool ConfirmLeave() => ConfirmDiscard();
+
+    public void StartNewRecord() => NewRecord();
 
     private void NewRecord()
     {

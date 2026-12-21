@@ -11,14 +11,18 @@ namespace DroneMissionManager.Pages
     // Yalnızca gerçekten ölçülen değerler gösterilir.
     public sealed class MonitorPage : XtraUserControl, ICommandPage, IThemeAware
     {
+        // Bu sürümde gerçekten bağlı olmayan özellikler; ekranda "var" gibi gösterilmez.
         private static readonly (string Name, string Reason)[] Unavailable =
         {
-            ("Canlı telemetri ve GPS", "İHA bağlantısı bu sürümde yok"),
+            ("Canlı telemetri ve GPS", "İHA bağlantısı yok; haritadaki rotalar plandır"),
             ("Hava durumu", "Hava durumu hizmetine bağlı değil"),
-            ("Kullanıcı hesapları", "Veritabanında kullanıcı tablosu yok"),
             ("Eşitleme", "Tek veritabanı kullanılır, eşitleme yok"),
-            ("Yedekleme", "PostgreSQL araçlarıyla yapılmalıdır")
+            ("Yedekleme", "PostgreSQL araçlarıyla (pg_dump) yapılmalıdır")
         };
+
+        private readonly KpiStrip metrics = new(_ => { }) { Dock = DockStyle.Fill, Margin = new Padding(5, 0, 5, 4) };
+        private long? databaseMs, modelMs;
+        private string databaseStatus = "denetleniyor", modelStatus = "denetleniyor";
 
         private readonly HtmlView connections = new();
         private readonly HtmlView session = new();
@@ -48,22 +52,26 @@ namespace DroneMissionManager.Pages
             view.Columns[nameof(JournalEntry.Time)].DisplayFormat.FormatString = "HH:mm:ss";
             view.Columns[nameof(JournalEntry.Time)].MaxWidth = 140;
             view.Columns[nameof(JournalEntry.Type)].MaxWidth = 110;
+            UiTheme.SetEmptyDetail(view, "Bu oturumda hata veya uyarı kaydedilmedi.");
 
-            TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = UiTheme.Workspace };
+            // Üstte ölçüm kartları; altında bağlantılar, oturum, kayıtlar ve özellik durumu.
+            TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, BackColor = UiTheme.Workspace };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-            layout.Controls.Add(Card("Bağlantılar", connections, ""), 0, 0);
-            layout.Controls.Add(Card("Oturum ve Başarım", session, "2 saniyede bir yenilenir"), 1, 0);
-            layout.Controls.Add(Card("Oturum Kayıtları", journal, "Uygulama kapanınca silinir"), 0, 1);
-            layout.Controls.Add(Card("Bağlı Olmayan Özellikler", missing, "Bu sürümde yok"), 1, 1);
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, UiKit.Scale(118)));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
+            layout.Controls.Add(metrics, 0, 0);
+            layout.SetColumnSpan(metrics, 2);
+            layout.Controls.Add(Card("Bağlantılar", connections, "Sayfa açılınca ölçülür"), 0, 1);
+            layout.Controls.Add(Card("Oturum ve Başarım", session, "2 saniyede bir yenilenir"), 1, 1);
+            layout.Controls.Add(Card("Oturum Kayıtları", journal, "Uygulama kapanınca silinir"), 0, 2);
+            layout.Controls.Add(Card("Özellik Durumu", missing, "Etkin ve bağlı olmayanlar"), 1, 2);
             Controls.Add(layout);
+            ShowFeatures(null);
+            ShowMetrics();
 
-            missing.Show(() => "<div class='page'><div>" + string.Concat(Unavailable.Select(item =>
-                $"<div class='field'><div>{Html.Text(item.Name)}</div><div class='muted'>{Html.Text(item.Reason)}</div></div>")) + "</div></div>");
-
-            clock.Tick += (sender, e) => ShowSession();
+            clock.Tick += (sender, e) => { ShowSession(); ShowMetrics(); };
             SessionJournal.Changed += OnJournalChanged;
             Load += async (sender, e) =>
             {
@@ -77,7 +85,11 @@ namespace DroneMissionManager.Pages
         public IReadOnlyList<PageCommand> Commands { get; }
         public event EventHandler? CommandStateChanged;
 
-        void IThemeAware.ApplyTheme(bool dark) => BackColor = UiTheme.Workspace;
+        void IThemeAware.ApplyTheme(bool dark)
+        {
+            BackColor = UiTheme.Workspace;
+            ShowMetrics();
+        }
 
         private static CardPanel Card(string title, Control body, string note) =>
             new(title, body) { Margin = new Padding(5), Note = note };
@@ -97,21 +109,32 @@ namespace DroneMissionManager.Pages
                 return (Result: result, Milliseconds: watch.ElapsedMilliseconds);
             }));
 
-            string query;
-            try
+            // İstisnalar arka plan görevinin içinde yakalanır.
+            Stopwatch read = Stopwatch.StartNew();
+            (DataSnapshot? data, (int Total, int Active)? users, string? failure) = await Task.Run<(DataSnapshot?, (int, int)?, string?)>(() =>
             {
-                Stopwatch watch = Stopwatch.StartNew();
-                DataSnapshot data = await Task.Run(() => new SnapshotService().Load());
-                int count = data.Drones.Count + data.Missions.Count + data.Flights.Count + data.Logs.Count;
-                query = $"{count} kayıt {watch.ElapsedMilliseconds} ms içinde okundu";
-            }
-            catch (Exception exception)
-            {
-                query = ErrorMessages.From(exception);
-            }
+                try
+                {
+                    using Data.AppDbContext db = new();
+                    return (new SnapshotService().Load(), (db.Users.Count(), db.Users.Count(u => u.IsActive)), null);
+                }
+                catch (Exception exception)
+                {
+                    return (null, null, ErrorMessages.From(exception));
+                }
+            });
+            string query = data == null ? failure ?? "okunamadı"
+                : $"{data.Drones.Count + data.Missions.Count + data.Flights.Count + data.Logs.Count} kayıt {read.ElapsedMilliseconds} ms içinde okundu";
 
             if (IsDisposed)
                 return;
+
+            databaseMs = results[0].Result.IsHealthy ? Math.Max(1, results[0].Milliseconds) : null;
+            modelMs = results[2].Result.IsHealthy ? Math.Max(1, results[2].Milliseconds) : null;
+            databaseStatus = results[0].Result.Status;
+            modelStatus = results[2].Result.Status;
+            ShowFeatures(users);
+            ShowMetrics();
 
             connections.Show(() => "<div class='page'><div>" + string.Concat(results.Select(item =>
                 "<div class='field'><div>" +
@@ -122,6 +145,47 @@ namespace DroneMissionManager.Pages
                 "</div></div>")) + Html.Field("Tüm kayıtlar", query) + "</div></div>");
             checking = false;
             CommandStateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        // Özellik durumu: etkin olanlar gerçek değerleriyle, bağlı olmayanlar nedeniyle yazılır.
+        private void ShowFeatures((int Total, int Active)? users)
+        {
+            SmtpSettings? smtp = SmtpSettings.FromEnvironment();
+            (string Name, string Detail, bool On)[] active =
+            {
+                ("Kullanıcı hesapları ve roller", users is { } u ? $"{u.Total} hesap · {u.Active} etkin · Yönetici / Operatör / Teknisyen" : "veritabanından okunuyor...", true),
+                ("E-postayla parola sıfırlama", smtp == null ? "SMTP tanımlı değil (DRONE_SMTP_HOST)" : $"SMTP: {smtp.Endpoint}", smtp != null),
+                ("Elazığ haritası", $"OpenStreetMap · {ProvinceCatalog.Region.Places.Count} mahalle ve önemli yer", true),
+                ("Görev çakışma denetimi", "Aynı İHA'ya saatleri çakışan açık görev engellenir", true)
+            };
+            missing.Show(() => "<div class='page'><div>" +
+                string.Concat(active.Select(item =>
+                    $"<div class='field'><div><div>{Html.Text(item.Name)}</div><div class='muted'>{Html.Text(item.Detail)}</div></div>" +
+                    Html.Badge(item.On ? "Etkin" : "Kapalı", item.On ? StatusKind.Good : StatusKind.Warning) + "</div>")) +
+                string.Concat(Unavailable.Select(item =>
+                    $"<div class='field'><div><div>{Html.Text(item.Name)}</div><div class='muted'>{Html.Text(item.Reason)}</div></div>" +
+                    Html.Badge("Bağlı değil", StatusKind.Neutral) + "</div>")) + "</div></div>");
+        }
+
+        private void ShowMetrics()
+        {
+            using Process process = Process.GetCurrentProcess();
+            TimeSpan open = DateTime.Now - SessionJournal.StartedAt;
+            int errors = SessionJournal.Entries.Count(entry => entry.Type == "Hata");
+            metrics.SetTiles(new[]
+            {
+                new DashboardTile("PostgreSQL", databaseMs is long db ? $"{db} ms" : "—", $"Bağlantı · {databaseStatus}", AppIcons.Database, "")
+                    { Accent = databaseMs != null ? UiTheme.Green600 : UiTheme.Red600 },
+                new DashboardTile("Yapay Zekâ", modelMs is long ai ? $"{ai} ms" : "—", $"Ollama · {modelStatus}", AppIcons.Assistant, "")
+                    { Accent = modelMs != null ? UiTheme.Cyan : UiTheme.Amber600 },
+                new DashboardTile("Açık Kalma", $"{(int)open.TotalHours} sa {open.Minutes} dk", $"Başlangıç {SessionJournal.StartedAt:HH:mm}", AppIcons.Duration, "")
+                    { Accent = UiTheme.Blue600 },
+                new DashboardTile("Bellek", $"{process.WorkingSet64 / 1024 / 1024} MB", $"İşlemci {process.TotalProcessorTime.TotalSeconds:0} sn", AppIcons.Gauge, "")
+                    { Accent = UiTheme.Violet600 },
+                new DashboardTile("Oturum Hataları", $"{errors}", errors == 0 ? "Hata kaydı yok" : "Oturum kayıtlarına bakın", AppIcons.Monitor, "")
+                    { Accent = errors == 0 ? UiTheme.Green600 : UiTheme.Red600 }
+            });
+            metrics.Arrange(metrics.Width);
         }
 
         private void ShowSession()

@@ -145,6 +145,9 @@ namespace DroneMissionManager.Forms
             {
                 UiTheme.ConfigureButton(chip);
                 chip.Appearance.Font = AppFonts.Body(9F);
+                // Genişlik çizimde kullanılan yazı tipiyle ölçülür; uzun soru da kesilmez.
+                chip.Width = TextRenderer.MeasureText(chip.Text, chip.Appearance.Font).Width + UiKit.Scale(44);
+                chip.ToolTip = chip.Text;
             }
         }
 

@@ -19,7 +19,12 @@ Görüntüler örnek test veritabanından alınmıştır.
 
 ## Giriş ve Roller
 
-Uygulama giriş ekranıyla açılır. Giriş ekranı PostgreSQL bağlantısını gerçekten denetler; bağlantı yoksa giriş düğmesi kapalıdır.
+Açılış sırası: **Başlangıç ekranı → Giriş → Kontrol Paneli.**
+Başlangıç ekranı üç gerçek denetim yapar ve süresini gösterir: PostgreSQL bağlantısı, veritabanı şeması / hesaplar
+ve Ollama modeli. Giriş ekranı bağlantı yoksa giriş düğmesini kapalı tutar.
+
+Giriş **kullanıcı adı veya e-posta** ile yapılır. Hatalı parolada uygulama durmaz; formda
+"Kullanıcı adı/e-posta veya parola hatalı." yazar ve kullanıcı adı silinmez.
 
 **İlk çalıştırmada** `Users` tablosu yoksa oluşturulur ve tablo boşsa bir yönetici hesabı eklenir:
 
@@ -40,19 +45,41 @@ Bu parolayla girildiğinde uygulama parolanın değiştirilmesini önerir (sağ 
 - 5 hatalı denemeden sonra giriş 30 saniye bekletilir.
 - Kullanıcılar silinmez, devre dışı bırakılır. Son etkin yönetici kapatılamaz.
 
+### Şifremi Unuttum (isteğe bağlı SMTP)
+
+Giriş ekranındaki *Şifremi Unuttum* bağlantısı hesabın e-posta adresine 6 haneli, 15 dakika geçerli bir kod gönderir.
+Kod yalnızca bellekte, karma olarak tutulur (şema değişmez); 5 hatalı denemede iptal olur.
+Bunun için şu kullanıcı ortam değişkenleri tanımlanmalıdır (parolalar depoya yazılmaz):
+
+| Değişken | Örnek |
+|---|---|
+| `DRONE_SMTP_HOST` | `smtp.gmail.com` |
+| `DRONE_SMTP_PORT` | `587` (varsayılan) |
+| `DRONE_SMTP_USER` / `DRONE_SMTP_PASSWORD` | SMTP hesabı / uygulama parolası |
+| `DRONE_SMTP_FROM` | gönderen adresi |
+| `DRONE_SMTP_SSL` | `true` (varsayılan) |
+
+Tanımlı değilse pencere bunu açıkça söyler ve kod göndermez; parola yönetici tarafından sıfırlanır.
+*Ayarlar → E-posta (SMTP)* kartı durumu gösterir, *Test E-postası* komutu gerçek bir deneme iletisi gönderir.
+
 ## Özellikler
 
-- **Kontrol paneli:** eğilim çizgili gösterge kartları, Elazığ operasyon haritası, görev durumu ve filo grafikleri, son kayıtlar.
+- **Komut çubuğu:** her sayfanın komutları gruplanmış, Türkçe ipuçlu ince bir çubukta; dar pencerede yazılar kademeli gizlenir.
+- **Kontrol paneli:** eğilim çizgili gösterge kartları, hızlı işlemler (Yeni Görev, Yeni İHA, Asistana Sor), Elazığ operasyon haritası, görev durumu ve filo grafikleri, son kayıtlar.
+- **Harita:** il, ilçe, mahalle ve önemli yerler (Harput Kalesi, Keban Barajı, Hazar Gölü…). Görevde kalkış noktası girilirse
+  kalkış → hedef arasında kesikli **planlanan rota** çizilir (düz çizgi, canlı GPS değildir). Devam eden görevler halkayla vurgulanır.
 - **İHA yönetimi:** durum filtreleri, batarya ve sorunsuz günlük halkalı kartlar (kayıtlardan hesaplanır), sağda sekmeli form.
   *Telemetri* sekmesi dürüstçe "bağlantı yok" gösterir.
 - **Görev yönetimi:** harita, etkin görev özeti, öncelik (tarihlerden hesaplanır) ve plan ilerlemesi.
   **Aynı İHA'ya saatleri çakışan iki açık görev verilemez**; çakışma yazarken gösterilir, kayıt reddedilir, yazılanlar silinmez.
 - **Uçuş kayıtları:** yatay uçuş şeridi, tarih filtreleri, CSV/PDF çıktısı.
-- **Bakım panosu:** sürükle-bırak Kanban (Filoda → Bakım Planlandı → Bakımda → Test Aşamasında → Bakımı Tamamlandı), öncelik etiketleri.
-- **Arama:** bütün kayıtlarda arama, sonuçlar türe göre gruplanır.
+- **Bakım panosu:** sürükle-bırak Kanban (Filoda → Bakım Planlandı → Bakımda → Test Aşamasında → Bakımı Tamamlandı), sütunlarda kart sayısı, öncelik renkli kart şeridi (kırmızı acil, sarı yüksek, mavi normal).
+- **Arama:** bütün kayıtlarda arama, sonuçlar türe göre gruplanır; satıra tıklamak kaydı kendi sayfasında açar.
 - **Yapay zekâ asistanı:** sohbet balonları, hazır sorular, gerçek bağlantı durumu ve ölçülen yanıt süresi.
 - **Raporlar:** beş rapor; PDF, Excel ve CSV.
-- **Ayarlar:** iki tema (Dark Command Navy / Light Silver Command), PostgreSQL ve Ollama durum kartları.
+- **Sistem izleme:** veritabanı / yapay zekâ yanıt süresi, açık kalma, bellek ölçüm kartları; özellik durumu (kullanıcılar, SMTP, harita, çakışma denetimi).
+- **Ayarlar:** iki tema (Dark Command Navy / Light Silver Command), PostgreSQL, Ollama, güvenlik ve SMTP durum kartları.
+- **Boş tablolar** düz beyaz alan yerine açıklama gösterir.
 
 ## Teknolojiler
 
@@ -108,8 +135,11 @@ her yanıtın altında kaynağı yazar.
 
 ## Bilinen Sınırlamalar
 
-- Harita noktaları il/ilçe merkezleridir; görev konumu metninde il veya Elazığ ilçesi geçmelidir.
-- Parola sıfırlama e-postayla yapılmaz; yönetici *Kullanıcı Yönetimi* sayfasından yeni parola verir.
+- Harita noktaları il/ilçe merkezleri, mahalle ve önemli yerlerdir; görev konumu metninde bunlardan biri geçmelidir.
+  Rota, kalkış ve hedef arasındaki düz çizgidir; gerçek uçuş izi veya canlı GPS değildir.
+- Kalkış ve hedef, şemayı değiştirmemek için görevin `Location` alanında "Kalkış → Hedef" biçiminde saklanır.
+- Mahallelerin ilçeye atanması ilçe merkezine uzaklığa göre yapıldı (OSM'de ilçe bilgisi eksikti); sınırdaki birkaç mahalle yanlış ilçede görünebilir.
+- E-postayla parola sıfırlama yalnızca SMTP ortam değişkenleri tanımlıysa çalışır; gerçek bir sunucuyla bu bilgisayarda denenmedi.
 - DevExpress'in bazı yerleşik menü metinleri İngilizce görünebilir.
 - Bir uçuş silindiğinde ona bağlı günlükler de silinir (onay penceresinde uyarılır).
 - Hazır cevaplar yalnızca belirli soru kalıplarını tanır; Qwen 3B modelinin yorumları kısa ve genel olabilir.

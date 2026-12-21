@@ -37,7 +37,7 @@ public sealed class PrintableReport : XtraReport
         Margins = new DXMargins(50, 50, 45, 45);
         contentWidth = PageWidth - Margins.Left - Margins.Right;
         ExportOptions.Pdf.DocumentOptions.Title = report.Title;
-        ExportOptions.Pdf.DocumentOptions.Application = "Drone Mission Control";
+        ExportOptions.Pdf.DocumentOptions.Application = "DroneMissionManager";
 
         XRControlStyle stripe = new() { Name = "Stripe", BackColor = Stripe };
         StyleSheet.Add(stripe);
@@ -60,7 +60,7 @@ public sealed class PrintableReport : XtraReport
     private ReportHeaderBand CreateTitleBand(Report report, int count, IReadOnlyList<ReportFact> facts)
     {
         ReportHeaderBand band = new() { HeightF = 150 };
-        band.Controls.Add(CreateLabel("DRONE MISSION CONTROL", 0, 0, 8F, DXFontStyle.Bold, Accent));
+        band.Controls.Add(CreateLabel("DRONEMISSIONMANAGER · İHA FİLO VE GÖREV YÖNETİMİ", 0, 0, 8F, DXFontStyle.Bold, Accent));
         band.Controls.Add(CreateLabel(report.Title, 0, 18, 20F, DXFontStyle.Bold, Ink, 40));
         band.Controls.Add(CreateLabel(
             $"Oluşturulma: {DateTime.Now:dd.MM.yyyy HH:mm}   |   Kayıt sayısı: {count}",

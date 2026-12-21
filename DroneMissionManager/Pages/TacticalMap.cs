@@ -21,6 +21,7 @@ internal sealed class TacticalMap : MapControl, IThemeAware
     private readonly MapItemStorage region = new();
     private readonly MapItemStorage water = new();
     private readonly MapItemStorage roads = new();
+    private readonly MapItemStorage routes = new();
     private readonly MapItemStorage labels = new();
     private readonly MapItemStorage markers = new();
     private readonly VectorItemsLayer detailLayer;
@@ -34,6 +35,9 @@ internal sealed class TacticalMap : MapControl, IThemeAware
     private bool showNames = true;
     private readonly List<MapCustomElement> missionLabels = new();
     private readonly List<MapCustomElement> placeLabels = new();
+    // Mahalle ve önemli yer noktaları yalnızca şehir ölçeğinde (yakınlaştırınca) görünür.
+    private readonly List<(MapItem Item, bool Landmark)> zoomedItems = new();
+    private const double NeighborhoodZoom = 9.6, LandmarkZoom = 8.9;
     private string arrangedView = "";
 
     // Görev adı işaretin sağ üst, sağ alt, sol üst, sol alt ve yanlarından ilk boş olana konur.
@@ -55,6 +59,7 @@ internal sealed class TacticalMap : MapControl, IThemeAware
         Layers.Add(new VectorItemsLayer { Data = water, EnableHighlighting = false });
         detailLayer = new VectorItemsLayer { Data = roads, EnableHighlighting = false };
         Layers.Add(detailLayer);
+        Layers.Add(new VectorItemsLayer { Data = routes, EnableHighlighting = false });
         Layers.Add(new VectorItemsLayer { Data = labels, EnableHighlighting = false });
         Layers.Add(new VectorItemsLayer { Data = markers, EnableHighlighting = false });
         hud.Items.Add(summary);
@@ -181,9 +186,16 @@ internal sealed class TacticalMap : MapControl, IThemeAware
         labels.Items.Clear();
         placeLabels.Clear();
         missionLabels.Clear();
+        zoomedItems.Clear();
         if (ShowsRegion && showNames)
             AddRegionLabels(groups.Select(group => group.Place.Name).ToHashSet(),
                 groups.Any(group => group.Place == ProvinceCatalog.Region.Center));
+
+        // Planlanan rotalar: kalkıştan hedefe kesikli düz çizgi. Gerçek uçuş izi değildir.
+        routes.Items.Clear();
+        List<MissionRoute> planned = missions.Select(ProvinceCatalog.Route).OfType<MissionRoute>().ToList();
+        foreach (MissionRoute route in planned)
+            AddRoute(route);
 
         markers.Items.Clear();
         foreach (PlaceMissions group in groups)
@@ -191,9 +203,10 @@ internal sealed class TacticalMap : MapControl, IThemeAware
 
         int placed = groups.Sum(group => group.Missions.Count);
         int inRegion = groups.Where(group => InRegion(group.Place)).Sum(group => group.Missions.Count);
-        summary.Text = missions.Count == 0 ? "Görev kaydı yok"
+        summary.Text = (missions.Count == 0 ? "Görev kaydı yok"
             : ShowsRegion ? $"Elazığ bölgesinde {inRegion} görev · diğer illerde {placed - inRegion}"
-            : $"{placed} görev haritada" + (placed < missions.Count ? $" · {missions.Count - placed} görevin yeri belirlenemedi" : "");
+            : $"{placed} görev haritada" + (placed < missions.Count ? $" · {missions.Count - placed} görevin yeri belirlenemedi" : ""))
+            + (planned.Count > 0 ? $"\n- - -  Planlanan Rota ({planned.Count}) · canlı GPS bağlı değil" : "");
         summary.TextStyle.Font = AppFonts.Installed(9F, FontStyle.Bold);
         summary.TextStyle.TextColor = UiTheme.TextPrimaryDark;
         hud.BackgroundStyle.Fill = Color.FromArgb(230, UiTheme.SurfaceDark);
@@ -227,21 +240,45 @@ internal sealed class TacticalMap : MapControl, IThemeAware
             Point point = ToScreen(dot.Location);
             taken.Add(new Rectangle(point.X - radius, point.Y - radius, radius * 2, radius * 2));
         }
+        List<Rectangle> placed = new();
         foreach (MapCustomElement label in missionLabels)
         {
             Point point = ToScreen(label.Location);
             MapPoint chosen = Placements[0];
+            bool fits = false;
             foreach (MapPoint origin in Placements)
                 if (ClientRectangle.Contains(TextBox(label, point, origin)) && !taken.Any(TextBox(label, point, origin).IntersectsWith))
                 {
                     chosen = origin;
+                    fits = true;
                     break;
                 }
+            if (!fits)
+            {
+                // Hiçbir yön boş değilse başka bir görev etiketiyle en az çakışan yön seçilir;
+                // yine de üst üste binerse etiket gizlenir (işaretin araç ipucu görev adını gösterir).
+                chosen = Placements.OrderBy(origin => placed.Sum(box => Overlap(box, TextBox(label, point, origin)))).First();
+            }
+            Rectangle final = TextBox(label, point, chosen);
             label.RenderOrigin = chosen;
-            taken.Add(TextBox(label, point, chosen));
+            label.Visible = fits || !placed.Any(final.IntersectsWith);
+            if (!label.Visible)
+                continue;
+            taken.Add(final);
+            placed.Add(final);
+        }
+        // Mahalleler ancak şehir ölçeğinde görünür; uzak görünümde haritayı doldurmazlar.
+        HashSet<MapItem> hidden = new();
+        foreach (var (item, landmark) in zoomedItems)
+        {
+            item.Visible = ZoomLevel >= (landmark ? LandmarkZoom : NeighborhoodZoom);
+            if (!item.Visible)
+                hidden.Add(item);
         }
         foreach (MapCustomElement label in placeLabels)
         {
+            if (hidden.Contains(label))
+                continue;
             Rectangle box = TextBox(label, ToScreen(label.Location), label.RenderOrigin);
             label.Visible = !taken.Any(box.IntersectsWith);
             if (label.Visible)
@@ -264,6 +301,12 @@ internal sealed class TacticalMap : MapControl, IThemeAware
     {
         double radians = latitude * Math.PI / 180;
         return Math.Log(Math.Tan(Math.PI / 4 + radians / 2)) / (2 * Math.PI);
+    }
+
+    private static int Overlap(Rectangle a, Rectangle b)
+    {
+        Rectangle common = Rectangle.Intersect(a, b);
+        return common.IsEmpty ? 0 : common.Width * common.Height;
     }
 
     private static Rectangle TextBox(MapCustomElement label, Point anchor, MapPoint origin)
@@ -297,6 +340,57 @@ internal sealed class TacticalMap : MapControl, IThemeAware
                 AddPlaceLabel(Label(point, district.Name, AppFonts.Installed(8F), UiTheme.TextSecondaryDark, 9));
         }
         labels.Items.Add(new MapDot { Location = city, Size = 9, Fill = UiTheme.Cyan, Stroke = UiTheme.Workspace, StrokeWidth = 2 });
+
+        // Önemli yerler (kale, havaalanı, üniversite...) ve mahalleler: en düşük öncelik.
+        Color landmark = UiTheme.Amber600;
+        foreach (MapPlace place in map.Places.OrderByDescending(p => p.IsLandmark))
+        {
+            if (occupied.Contains(place.Name))
+                continue;
+            GeoPoint point = new(place.Latitude, place.Longitude);
+            MapDot dot = new()
+            {
+                Location = point, Size = place.IsLandmark ? 7 : 4,
+                Fill = place.IsLandmark ? landmark : Color.FromArgb(170, UiTheme.TextSecondaryDark),
+                Stroke = UiTheme.Workspace, StrokeWidth = 1, ToolTipPattern = place.Label
+            };
+            MapCustomElement label = Label(point, place.Name,
+                AppFonts.Installed(place.IsLandmark ? 7.5F : 7F, place.IsLandmark ? FontStyle.Bold : FontStyle.Regular),
+                place.IsLandmark ? landmark : UiTheme.TextSecondaryDark, 7);
+            labels.Items.Add(dot);
+            AddPlaceLabel(label);
+            zoomedItems.Add((dot, place.IsLandmark));
+            zoomedItems.Add((label, place.IsLandmark));
+        }
+    }
+
+    private void AddRoute(MissionRoute route)
+    {
+        bool active = route.Mission.Status == "In Progress";
+        Color color = StatusStyle.ColorOf(StatusStyle.KindOf(StatusName(route.Mission)));
+        string tip = $"{route.Mission.Name}\nPlanlanan rota: {route.Origin.Path} → {route.Destination.Path}\n" +
+                     "Kalkış ve hedef arasındaki düz çizgidir; canlı GPS izi değildir.";
+        // Kesikli çizgi: rota 2 km'lik parçalara bölünür, parçalar arası boş bırakılır.
+        double lat1 = route.Origin.Latitude, lon1 = route.Origin.Longitude;
+        double lat2 = route.Destination.Latitude, lon2 = route.Destination.Longitude;
+        double km = Math.Sqrt(Math.Pow((lat2 - lat1) * 111, 2) + Math.Pow((lon2 - lon1) * 87, 2));
+        int pieces = Math.Clamp((int)(km / 1.6), 6, 400);
+        for (int i = 0; i < pieces; i += 2)
+        {
+            double a = (double)i / pieces, b = Math.Min(1, (i + 1.0) / pieces);
+            MapPolyline dash = new()
+            {
+                Stroke = Color.FromArgb(active ? 255 : 200, color), StrokeWidth = active ? 3 : 2, ToolTipPattern = tip
+            };
+            dash.Points.Add(new GeoPoint(lat1 + (lat2 - lat1) * a, lon1 + (lon2 - lon1) * a));
+            dash.Points.Add(new GeoPoint(lat1 + (lat2 - lat1) * b, lon1 + (lon2 - lon1) * b));
+            routes.Items.Add(dash);
+        }
+        routes.Items.Add(new MapDot
+        {
+            Location = new GeoPoint(lat1, lon1), Size = 10, Fill = UiTheme.Workspace, Stroke = color, StrokeWidth = 2,
+            ToolTipPattern = $"Kalkış: {route.Origin.Path}\n{route.Mission.Name}"
+        });
     }
 
     private void AddPlaceLabel(MapCustomElement label)
@@ -335,11 +429,17 @@ internal sealed class TacticalMap : MapControl, IThemeAware
         string tip = $"{group.Place.Label}\n" + string.Join("\n",
             group.Missions.Take(6).Select(m => $"{m.Name} · {StatusName(m)}"));
 
+        // Süren görevin yeri dış halkayla vurgulanır (görev kaydının durumu; canlı konum değildir).
+        bool active = main.Status == "In Progress";
+        if (active)
+            AddDot(location, 46, Color.FromArgb(28, UiTheme.Cyan), Color.FromArgb(150, UiTheme.Cyan), group.Place.Province, tip);
         AddDot(location, focused ? 34 : 24, Color.FromArgb(focused ? 90 : 55, color), focused ? UiTheme.Cyan : color, group.Place.Province, tip);
         AddDot(location, 11, color, UiTheme.Workspace, group.Place.Province, tip);
         if (!showNames)
             return;
         string name = group.Missions.Count == 1 ? group.Missions[0].Name : $"{group.Missions.Count} görev";
+        if (active && ShowsRegion)
+            name = "▶ " + name;
         if (!ShowsRegion)
             name = group.Missions.Count == 1 ? group.Place.Name : $"{group.Place.Name} ({group.Missions.Count})";
         MapCustomElement label = new()

@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using DroneMissionManager.Common;
@@ -27,7 +27,7 @@ public sealed class LoginForm : XtraForm
     private readonly ButtonEdit username = new();
     private readonly ButtonEdit password = new();
     private readonly CheckEdit remember = new() { Text = "Kullanıcı adımı hatırla" };
-    private readonly HyperlinkLabelControl forgot = new() { Text = "<href>Parolamı unuttum</href>" };
+    private readonly HyperlinkLabelControl forgot = new() { Text = "<href>Şifremi Unuttum</href>" };
     private readonly LabelControl error = new() { AutoSizeMode = LabelAutoSizeMode.None, Visible = false };
     private readonly ActionButton signIn = new() { Text = "Giriş Yap / Sign In  →", Tag = "primary" };
     private readonly LabelControl notice = new() { AutoSizeMode = LabelAutoSizeMode.None, Visible = false };
@@ -35,9 +35,12 @@ public sealed class LoginForm : XtraForm
     private readonly SimpleButton theme = new();
     private bool ready;
     private bool busy;
+    private bool adminCreated;
 
-    public LoginForm()
+    // adminCreated: açılış ekranı ilk yönetici hesabını bu çalıştırmada oluşturduysa true.
+    public LoginForm(bool adminCreated = false)
     {
+        this.adminCreated = adminCreated;
         Text = "DroneMissionManager — Giriş";
         StartPosition = FormStartPosition.CenterScreen;
         Size = UiKit.Scale(1200, 720);
@@ -61,10 +64,15 @@ public sealed class LoginForm : XtraForm
         foreach (BaseEdit edit in new BaseEdit[] { username, password })
             edit.EditValueChanged += (sender, e) => HideError();
 
-        forgot.HyperlinkClick += (sender, e) => UiKit.ShowInfo(
-            "Parolalar şifrelenmiş (PBKDF2) olarak saklanır ve geri okunamaz.\n\n" +
-            "Sistem yöneticinizden parolanızı sıfırlamasını isteyin: Kullanıcı Yönetimi sayfasında " +
-            "hesabınıza yeni bir parola verebilir.", "Parola sıfırlama");
+        forgot.HyperlinkClick += (sender, e) =>
+        {
+            using ForgotPasswordDialog dialog = new(username.Text);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                password.Text = "";
+                password.Focus();
+            }
+        };
         signIn.Click += async (sender, e) => await SignInAsync();
         theme.Click += (sender, e) => ToggleTheme();
         theme.ToolTip = "Açık / koyu tema";
@@ -117,9 +125,22 @@ public sealed class LoginForm : XtraForm
         SetReady(false);
         try
         {
-            bool created = await Task.Run(authentication.Prepare);
+            // İstisna arka plan görevinin içinde yakalanır; hata ayıklayıcı kodu durdurmaz.
+            (bool created, Exception? failure) = await Task.Run(() =>
+            {
+                try { return (authentication.Prepare(), (Exception?)null); }
+                catch (Exception exception) { return (false, exception); }
+            });
             if (IsDisposed)
                 return;
+            if (failure != null)
+            {
+                status.Show(StatusKind.Critical, "PostgreSQL: bağlantı yok", endpoint, true);
+                ShowError(ErrorMessages.From(failure));
+                return;
+            }
+            created |= adminCreated;
+            adminCreated = false;
             status.Show(StatusKind.Good, "PostgreSQL: Bağlı", endpoint, false);
             SetReady(true);
             if (created)
@@ -146,7 +167,17 @@ public sealed class LoginForm : XtraForm
         string login = username.Text, secret = password.Text;
         try
         {
-            await Task.Run(() => authentication.SignIn(login, secret));
+            SignInResult result = await Task.Run(() => authentication.TrySignIn(login, secret));
+            if (IsDisposed)
+                return;
+            if (!result.Succeeded)
+            {
+                // Hatalı giriş: kullanıcı adı korunur, yalnızca parola seçilir.
+                ShowError(result.Error ?? AuthenticationService.WrongCredentials);
+                password.Focus();
+                password.SelectAll();
+                return;
+            }
             UserPreferences.SaveUsername(remember.Checked ? Models.User.Normalize(login) : null);
             DialogResult = DialogResult.OK;
             Close();

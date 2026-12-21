@@ -29,12 +29,11 @@ namespace DroneMissionManager
 
         private readonly IReadOnlyList<PageInfo> pages;
         private readonly Dictionary<string, AccordionControlElement> menuItems = new();
-        private readonly Dictionary<PageCommand, BarButtonItem> commandItems = new();
+        private readonly CommandBar commandBar = new();
 
         private readonly RibbonControl ribbon = new();
         private readonly RibbonStatusBar statusBar = new();
         private readonly RibbonPage commandPage = new("İşlemler");
-        private readonly RibbonPageGroup viewGroup = CreateGroup("Görünüm");
 
         private readonly PanelControl sidebar = CreatePanel(DockStyle.Left);
         private readonly AccordionControl menu = new() { Dock = DockStyle.Fill };
@@ -54,7 +53,6 @@ namespace DroneMissionManager
         private readonly AlertControl toasts = new() { AutoFormDelay = 3500, FormMaxCount = 3, ShowPinButton = false };
         private readonly TransitionManager transitions = new();
 
-        private readonly BarButtonItem themeItem = new();
         private readonly BarStaticItem databaseStatus = new();
         private readonly BarStaticItem assistantStatus = new();
         private readonly BarStaticItem userStatus = new();
@@ -77,7 +75,7 @@ namespace DroneMissionManager
             {
                 new("Operasyon", HomePage, "Operasyonel durumun genel görünümü", AppIcons.Dashboard,
                     "Üstteki kartlara tıklayınca ilgili sayfa açılır. Haritada bir ile tıklayınca o ildeki görevler listelenir. Bütün değerler veritabanındaki kayıtlardan hesaplanır.",
-                    () => new DashboardPage(Navigate, (page, id) => Navigate(page, id))),
+                    () => new DashboardPage(Navigate, (page, id) => Navigate(page, id), CreateRecord)),
                 new("Operasyon", "İHA Yönetimi", "İHA filosu, batarya ve durum yönetimi", AppIcons.Drone,
                     "Yeni Kayıt ile İHA ekleyin. Bir karta tek tıklama ayrıntıları gösterir, çift tıklama düzenleme penceresini açar. Kartlar ve Tablo düğmeleri görünümü değiştirir.",
                     () => new DroneForm()),
@@ -147,11 +145,14 @@ namespace DroneMissionManager
             Controls.Add(alertPanel);       // en üstte durur, sayfayı daraltmaz
             Controls.Add(content);
             Controls.Add(connectionBar);
+            Controls.Add(commandBar);       // başlığın hemen altında
             Controls.Add(header);
             Controls.Add(sidebar);
             Controls.Add(statusBar);
             Controls.Add(ribbon);
             Ribbon = ribbon;
+            // Ribbon gizlidir: başlık çubuğu standart çizilir; komutlar CommandBar'dadır.
+            RibbonVisibility = RibbonVisibility.Hidden;
             StatusBar = statusBar;
             ApplyShellTheme();
 
@@ -206,31 +207,20 @@ namespace DroneMissionManager
             ribbon.ShowToolbarCustomizeItem = false;
             ribbon.StatusBar = statusBar;
             ribbon.Pages.Add(commandPage);
-
-            themeItem.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Theme);
-            themeItem.Tag = AppIcons.Theme;
-            themeItem.SuperTip = CreateTip("Tema", "Açık ve koyu görünüm arasında geçiş yapar.");
-            themeItem.ItemClick += (sender, e) => ToggleTheme();
-
-            BarButtonItem menuItem = new() { Caption = "Yan Menü" };
-            menuItem.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Sidebar);
-            menuItem.Tag = AppIcons.Sidebar;
-            menuItem.SuperTip = CreateTip("Yan Menü", "Menüyü daraltır veya genişletir.");
-            menuItem.ItemClick += (sender, e) => ToggleSidebar();
-
-            BarButtonItem helpItem = new() { Caption = "Yardım" };
-            helpItem.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Help);
-            helpItem.Tag = AppIcons.Help;
-            helpItem.SuperTip = CreateTip("Yardım", "Açık sayfanın kullanımını anlatır.");
-            helpItem.ItemClick += (sender, e) => ShowHelp();
-
-            foreach (BarButtonItem item in new[] { themeItem, menuItem, helpItem })
-            {
-                item.PaintStyle = BarItemPaintStyle.CaptionGlyph;
-                ribbon.Items.Add(item);
-                viewGroup.ItemLinks.Add(item);
-            }
+            // Ribbon yalnızca başlık çubuğu, durum çubuğu ve açılır menüler için kalır;
+            // komutlar altındaki ince komut çubuğundadır.
         }
+
+        // Sağdaki görünüm komutları; tema yazısı açık temaya göre değişir.
+        private IEnumerable<PageCommand> ViewCommands() => new[]
+        {
+            new PageCommand("Görünüm", darkMode ? "Açık Tema" : "Koyu Tema", AppIcons.Theme, ToggleTheme)
+                { Hint = "Açık ve koyu görünüm arasında geçiş yapar. Seçim bu bilgisayarda hatırlanır." },
+            new PageCommand("Görünüm", "Yan Menü", AppIcons.Sidebar, ToggleSidebar)
+                { Hint = "Yan menüyü daraltır veya genişletir." },
+            new PageCommand("Görünüm", "Yardım", AppIcons.Help, ShowHelp)
+                { Hint = "Açık sayfanın nasıl kullanılacağını anlatır." }
+        };
 
         private void BuildStatusBar()
         {
@@ -462,6 +452,14 @@ namespace DroneMissionManager
                 page.SelectRecord(recordId.Value);
         });
 
+        // Hızlı eylem: sayfayı açar ve boş kayıt formuna geçer.
+        private void CreateRecord(string title) => BeginInvoke(() =>
+        {
+            ShowPage(title);
+            if (currentPage?.Title == title && content.Controls.Count > 0 && content.Controls[0] is IRecordPage page)
+                page.StartNewRecord();
+        });
+
         private void ShowPage(string title)
         {
             if (currentPage != null && currentPage.Title != title && !ConfirmLeave())
@@ -515,52 +513,14 @@ namespace DroneMissionManager
             if (activeCommands != null)
                 activeCommands.CommandStateChanged -= OnCommandStateChanged;
             activeCommands = page;
-
-            ribbon.BeginInit();
-            foreach (BarButtonItem item in commandItems.Values)
-            {
-                ribbon.Items.Remove(item);
-                item.Dispose();
-            }
-            commandItems.Clear();
-            commandPage.Groups.Clear();
-
-            foreach (var group in (page?.Commands ?? []).GroupBy(command => command.Group))
-            {
-                RibbonPageGroup ribbonGroup = CreateGroup(group.Key);
-                commandPage.Groups.Add(ribbonGroup);
-
-                foreach (PageCommand command in group)
-                {
-                    BarButtonItem item = new()
-                    {
-                        Caption = command.Caption,
-                        PaintStyle = BarItemPaintStyle.CaptionGlyph,
-                        SuperTip = CreateTip(command.Caption, command.Hint)
-                    };
-                    item.ImageOptions.SvgImage = AppIcons.Get(command.Icon);
-                    item.ItemClick += (sender, e) => command.Execute();
-                    commandItems[command] = item;
-                    ribbon.Items.Add(item);
-                    ribbonGroup.ItemLinks.Add(item);
-                }
-            }
-
-            commandPage.Groups.Add(viewGroup);
-            ribbon.EndInit();
-
+            // Aynı gruptaki komutlar yan yana durur; grup sırası sayfadaki ilk görünüşe göredir.
+            commandBar.SetCommands((page?.Commands ?? []).GroupBy(command => command.Group).SelectMany(group => group),
+                ViewCommands());
             if (page != null)
                 page.CommandStateChanged += OnCommandStateChanged;
-            UpdateCommandStates();
         }
 
-        private void OnCommandStateChanged(object? sender, EventArgs e) => UpdateCommandStates();
-
-        private void UpdateCommandStates()
-        {
-            foreach (var (command, item) in commandItems)
-                item.Enabled = command.CanExecute();
-        }
+        private void OnCommandStateChanged(object? sender, EventArgs e) => commandBar.RefreshStates();
 
         private void ToggleTheme() => SetTheme(!darkMode);
 
@@ -575,11 +535,7 @@ namespace DroneMissionManager
             foreach (PageInfo page in pages)
                 if (menuItems.TryGetValue(page.Title, out AccordionControlElement? item))
                     item.ImageOptions.SvgImage = AppIcons.Get(page.Icon);
-            foreach (var (command, item) in commandItems)
-                item.ImageOptions.SvgImage = AppIcons.Get(command.Icon);
-            foreach (BarItemLink link in viewGroup.ItemLinks)
-                if (link.Item.Tag is string icon)
-                    link.Item.ImageOptions.SvgImage = AppIcons.Get(icon);
+            ShowCommands(activeCommands);   // tema düğmesinin yazısı değişir
             RefreshMenuIcons();
             _ = RefreshHealthAsync();
         }
@@ -605,7 +561,7 @@ namespace DroneMissionManager
             userBadge.ApplyTheme();
             UiTheme.ApplyTheme(alertPanel, darkMode);
             connectionBar.ApplyTheme(darkMode);
-            themeItem.Caption = darkMode ? "Açık Tema" : "Koyu Tema";
+            commandBar.ApplyTheme();
         }
 
         // Dar pencerede menü kendiliğinden daralır; kullanıcı elle değiştirdiyse ona dokunulmaz.
@@ -722,18 +678,6 @@ namespace DroneMissionManager
                 control.Dispose();
                 content.Controls.Remove(control);
             }
-        }
-
-        private static RibbonPageGroup CreateGroup(string text) =>
-            new(text) { CaptionButtonVisible = DefaultBoolean.False };
-
-        private static SuperToolTip CreateTip(string title, string text)
-        {
-            SuperToolTip tip = new();
-            tip.Items.AddTitle(title);
-            if (text.Length > 0)
-                tip.Items.Add(text);
-            return tip;
         }
 
         private static PanelControl CreatePanel(DockStyle dock) =>

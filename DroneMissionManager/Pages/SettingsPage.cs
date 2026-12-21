@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Text;
 using DevExpress.XtraEditors;
 using DroneMissionManager.Forms;
+using DroneMissionManager.Services;
 using DroneMissionManager.Services.Health;
 
 namespace DroneMissionManager.Pages
@@ -15,7 +16,9 @@ namespace DroneMissionManager.Pages
         private readonly HtmlView database = new();
         private readonly HtmlView assistant = new();
         private readonly HtmlView security = new();
-        private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
+        private readonly HtmlView mail = new();
+        private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
+        private string? mailResult;
         private (HealthResult Result, long Milliseconds)? db, service, model;
         private bool busy;
 
@@ -30,6 +33,11 @@ namespace DroneMissionManager.Pages
                 {
                     Hint = "Veritabanı ve yapay zekâ bileşenlerini yeniden denetler.",
                     CanExecute = () => !busy
+                },
+                new("E-posta", "Test E-postası", AppIcons.Send, async () => await SendTestMailAsync())
+                {
+                    Hint = "SMTP ayarlarını denemek için oturumdaki kullanıcının e-posta adresine bir deneme iletisi gönderir.",
+                    CanExecute = () => !busy && EmailService.IsConfigured
                 }
             };
 
@@ -46,17 +54,17 @@ namespace DroneMissionManager.Pages
             previews.Controls.Add(darkCard, 0, 0);
             previews.Controls.Add(lightCard, 1, 0);
 
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
+            for (int column = 0; column < 4; column++)
+                layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
             CardPanel theme = new("Görünüm", previews) { Margin = new Padding(5), Note = "Kartı tıklayın · bu bilgisayarda hatırlanır" };
             layout.Controls.Add(theme, 0, 0);
-            layout.SetColumnSpan(theme, 3);
+            layout.SetColumnSpan(theme, 4);
             layout.Controls.Add(new CardPanel("PostgreSQL Veritabanı", database) { Margin = new Padding(5) }, 0, 1);
             layout.Controls.Add(new CardPanel("Yapay Zekâ (Ollama)", assistant) { Margin = new Padding(5) }, 1, 1);
             layout.Controls.Add(new CardPanel("Güvenlik", security) { Margin = new Padding(5) }, 2, 1);
+            layout.Controls.Add(new CardPanel("E-posta (SMTP)", mail) { Margin = new Padding(5), Note = "isteğe bağlı" }, 3, 1);
             Controls.Add(layout);
 
             ShowCards();
@@ -107,7 +115,7 @@ namespace DroneMissionManager.Pages
             database.Show(() => Card(db, "Bağlantı", new[]
             {
                 ("Sunucu", DatabaseHealthCheck.Endpoint ?? "Tanımlı değil"),
-                ("Bağlantı kaynağı", "DRONE_DB_CONNECTION"),
+                ("Kaynak", "Ortam değişkeni"),
                 ("Erişim", "EF Core 10 · Npgsql")
             }));
             assistant.Show(() =>
@@ -127,6 +135,45 @@ namespace DroneMissionManager.Pages
                 Html.Field("Parola saklama", "PBKDF2-SHA256 · tuzlu") +
                 Html.Field("Hatalı giriş", "5 denemede 30 sn bekleme") +
                 Html.Field("Yetki denetimi", "Ekranda ve veri katmanında") + "</div>");
+            // SMTP yalnızca ortam değişkenlerinden okunur; parola gösterilmez ve dosyaya yazılmaz.
+            SmtpSettings? smtp = SmtpSettings.FromEnvironment();
+            mail.Show(() => "<div class='page'>" +
+                "<div class='row between'><div>Parola sıfırlama e-postası</div>" +
+                Html.Badge(smtp == null ? "Tanımlı değil" : "Tanımlı", smtp == null ? StatusKind.Warning : StatusKind.Good) + "</div>" +
+                Html.Field("Sunucu", smtp?.Endpoint ?? "—") +
+                Html.Field("Gönderen", smtp?.From ?? "—") +
+                Html.Field("Kaynak", "DRONE_SMTP_* ortam değişkenleri") +
+                (mailResult != null ? $"<div class='muted' style='margin-top: 6px;'>{Html.Text(mailResult)}</div>"
+                    : smtp == null ? "<div class='muted' style='margin-top: 6px;'>Tanımlı değilken parolayı yönetici Kullanıcı Yönetimi sayfasından sıfırlar.</div>" : "") +
+                "</div>");
+        }
+
+        private async Task SendTestMailAsync()
+        {
+            SmtpSettings? smtp = SmtpSettings.FromEnvironment();
+            string? to = Security.UserSession.Current?.Email;
+            if (smtp == null || string.IsNullOrWhiteSpace(to))
+                return;
+            SetBusy(true);
+            mailResult = "Gönderiliyor...";
+            ShowCards();
+            mailResult = await Task.Run(() =>
+            {
+                try
+                {
+                    new EmailService(smtp).Send(to, "DroneMissionManager SMTP denemesi",
+                        "Bu ileti, Ayarlar sayfasındaki SMTP denemesi için gönderildi.");
+                    return $"Deneme iletisi {to} adresine gönderildi.";
+                }
+                catch (Exception exception)
+                {
+                    return "Gönderilemedi: " + Common.ErrorMessages.From(exception);
+                }
+            });
+            if (IsDisposed)
+                return;
+            ShowCards();
+            SetBusy(false);
         }
 
         private static string Card((HealthResult Result, long Milliseconds)? check, string title,

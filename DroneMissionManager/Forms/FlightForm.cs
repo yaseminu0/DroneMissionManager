@@ -51,7 +51,7 @@ namespace DroneMissionManager.Forms
         {
             new(nameof(FlightRow.Id), "Uçuş No"), new(nameof(FlightRow.Drone), "İHA"),
             new(nameof(FlightRow.Mission), "Görev"), new(nameof(FlightRow.Takeoff), "Kalkış", true),
-            new(nameof(FlightRow.Landing), "İniş", true), new(nameof(FlightRow.Minutes), "Süre (dk)"),
+            new(nameof(FlightRow.Landing), "İniş", true), new(nameof(FlightRow.Minutes), "Süre"),
             new(nameof(FlightRow.State), "Durum"), new(nameof(FlightRow.Notes), "Notlar")
         };
 
@@ -70,6 +70,24 @@ namespace DroneMissionManager.Forms
         }
 
         protected override void OnThemeChanged() => FlightTrack.ApplyTheme(track);
+
+        // Süre tabloda "1 sa 52 dk" olarak görünür; sıralama ve dışa aktarma dakika değeriyle yapılır.
+        private bool durationFormatted;
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            if (durationFormatted)
+                return;
+            durationFormatted = true;
+            View.Columns[nameof(FlightRow.Minutes)].MinWidth = UiKit.Scale(96);
+            View.CustomColumnDisplayText += (sender, args) =>
+            {
+                if (args.Column.FieldName == nameof(FlightRow.Minutes) && args.Value is double minutes)
+                    args.DisplayText = View.GetListSourceRowCellValue(args.ListSourceRowIndex, nameof(FlightRow.Landing)) == null
+                        ? "sürüyor" : DisplayText.ShortDuration(minutes);
+            };
+        }
 
         protected override EntityText Info => new("Uçuş",
             "İHA ve kalkış zamanı zorunludur. Uçuş sürüyorsa iniş alanını boş bırakın.\n\n" +

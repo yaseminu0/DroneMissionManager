@@ -35,6 +35,8 @@ namespace DroneMissionManager.Pages
             view.Show(Build, Styles);
             Controls.Add(new CardPanel("", view));
             Disposed += (sender, e) => images.Dispose();
+            // Sayfa ilk açıldığında bileşenler bir kez gerçekten denetlenir; kart boş kalmaz.
+            HandleCreated += async (sender, e) => { if (checks == null && !busy) await CheckAsync(); };
 
             Commands = new List<PageCommand>
             {
@@ -73,7 +75,7 @@ namespace DroneMissionManager.Pages
             StringBuilder html = new("<div class='page'><div class='hero'><img src='drone' width='220' height='124'>");
             html.Append("<div style='margin-left: 28px; display: flex; flex-direction: column;'>")
                 .Append("<div class='product'>DroneMissionManager</div>")
-                .Append("<div class='tagline'>Commercial UAV Fleet &#38; Mission Management</div>")
+                .Append("<div class='tagline'>İHA Filo ve Görev Yönetimi · Komuta Merkezi</div>")
                 .Append($"<div class='muted' style='margin-top: 8px;'>Sürüm {Html.Text(Application.ProductVersion.Split('+')[0])} · Nesne Tabanlı Programlama dönem projesi · Elazığ</div>")
                 .Append("<div class='badges'>");
             foreach (string tech in Technologies)

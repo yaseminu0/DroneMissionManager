@@ -55,6 +55,7 @@ namespace DroneMissionManager.Pages
             };
 
             (grid, view) = UiKit.CreateGrid(Array.Empty<ColumnSpec>());
+            UiTheme.SetEmptyDetail(view, "Seçili raporda gösterilecek kayıt yok.");
 
             XtraTabPage previewTab = new() { Text = "Rapor Önizleme" };
             previewTab.Controls.Add(viewer);

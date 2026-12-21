@@ -34,18 +34,26 @@ namespace DroneMissionManager.Pages
         private readonly Action<string, int>? navigateToRecord;
         private DataSnapshot? data;
 
-        public DashboardPage(Action<string> navigate, Action<string, int>? openRecord = null)
+        public DashboardPage(Action<string> navigate, Action<string, int>? openRecord = null, Action<string>? createRecord = null)
         {
             navigateToRecord = openRecord;
             Dock = DockStyle.Fill;
 
-            Commands = new List<PageCommand>
-            {
-                new("Veri", "Yenile", AppIcons.Refresh, async () => await LoadDataAsync())
-                    { Hint = "Göstergeleri veritabanından yeniden hesaplar." },
-                new("Hızlı Erişim", "Asistana Sor", AppIcons.Assistant, () => navigate(AssistantPage)),
-                new("Hızlı Erişim", "Raporlar", AppIcons.Report, () => navigate(ReportsPage))
-            };
+            // Hızlı eylemler: yetkisi olmayan kullanıcıya kayıt ekleme düğmesi gösterilmez.
+            List<PageCommand> commands = new();
+            if (createRecord != null && Security.UserSession.CanEdit(Security.AppArea.Missions))
+                commands.Add(new("Hızlı İşlem", "Yeni Görev", AppIcons.Add, () => createRecord("Görev Yönetimi"))
+                    { Hint = "Görev Yönetimi sayfasını boş görev formuyla açar." });
+            if (createRecord != null && Security.UserSession.CanEdit(Security.AppArea.Drones))
+                commands.Add(new("Hızlı İşlem", "Yeni İHA", AppIcons.DroneLine, () => createRecord("İHA Yönetimi"))
+                    { Hint = "İHA Yönetimi sayfasını boş İHA formuyla açar." });
+            commands.Add(new("Hızlı İşlem", "Asistana Sor", AppIcons.Assistant, () => navigate(AssistantPage))
+                { Hint = "Yapay zekâ asistanını açar; sayım soruları veritabanından yanıtlanır." });
+            commands.Add(new("Veri", "Yenile", AppIcons.Refresh, async () => await LoadDataAsync())
+                { Hint = "Göstergeleri veritabanından yeniden hesaplar." });
+            commands.Add(new("Veri", "Raporlar", AppIcons.Report, () => navigate(ReportsPage))
+                { Hint = "PDF, Excel ve CSV raporlarını hazırlar." });
+            Commands = commands;
 
             // Üstte göstergeler; ortada Elazığ haritası ve durum grafikleri; altta son kayıtlar.
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
