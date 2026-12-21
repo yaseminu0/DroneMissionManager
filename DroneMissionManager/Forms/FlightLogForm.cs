@@ -64,9 +64,12 @@ namespace DroneMissionManager.Forms
                 return;
 
             if (row.EventType == DisplayText.EventTypes["Warning"])
-                e.Appearance.BackColor = Color.FromArgb(255, 243, 205);
+                e.Appearance.BackColor = Color.FromArgb(112, 78, 20);
+            else if (row.EventType == DisplayText.EventTypes["Information"])
+                e.Appearance.BackColor = UiTheme.SurfaceDark;
             else if (row.EventType == DisplayText.EventTypes["Error"])
-                e.Appearance.BackColor = Color.FromArgb(248, 215, 218);
+                e.Appearance.BackColor = Color.FromArgb(118, 54, 54);
+            e.Appearance.ForeColor = UiTheme.TextPrimaryDark;
         }
     }
 }

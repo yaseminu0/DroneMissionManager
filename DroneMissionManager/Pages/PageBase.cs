@@ -1,4 +1,5 @@
 using DevExpress.XtraEditors;
+using DroneMissionManager.Forms;
 
 namespace DroneMissionManager.Pages
 {
@@ -8,7 +9,8 @@ namespace DroneMissionManager.Pages
         protected PageBase()
         {
             Dock = DockStyle.Fill;
-            Padding = new Padding(30);
+            Padding = new Padding(28, 18, 28, 24);
+            BackColor = UiTheme.Navy900;
             AutoScroll = true;
         }
 
@@ -29,10 +31,15 @@ namespace DroneMissionManager.Pages
             {
                 AutoSizeMode = LabelAutoSizeMode.Vertical,
                 Text = text,
-                Padding = new Padding(0, 0, 0, 12)
+                Padding = new Padding(0, 0, 0, 12),
+                BackColor = UiTheme.Navy900
             };
             label.Appearance.Font = new Font("Segoe UI", size, style);
+            label.Appearance.ForeColor = size >= 18
+                ? UiTheme.TextPrimaryDark
+                : UiTheme.TextSecondaryDark;
             label.Appearance.Options.UseFont = true;
+            label.Appearance.Options.UseForeColor = true;
             label.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
             label.Appearance.Options.UseTextOptions = true;
             AddBlock(label);

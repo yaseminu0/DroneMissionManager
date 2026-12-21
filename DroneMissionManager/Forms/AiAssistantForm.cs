@@ -34,19 +34,78 @@ namespace DroneMissionManager.Forms
         public AiAssistantForm()
         {
             Text = "Yapay Zekâ Asistanı";
-            Padding = new Padding(12);
+            BackColor = UiTheme.Navy900;
+            Padding = new Padding(18, 12, 18, 12);
 
-            FlowLayoutPanel examples = new() { Dock = DockStyle.Top, AutoSize = true };
+            FlowLayoutPanel examples = new()
+            {
+                Dock = DockStyle.Top,
+                Height = 112,
+                Padding = new Padding(8, 6, 8, 6),
+                BackColor = UiTheme.SurfaceDarkElevated,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true
+            };
             foreach (string example in Examples)
             {
-                SimpleButton button = new() { Text = example, Width = 300, Height = 30 };
+                SimpleButton button = new()
+                {
+                    Text = example,
+                    ButtonStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple
+                };
+                button.Width = 220;
+                button.Height = 44;
+                button.Margin = new Padding(4);
+                button.Appearance.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
+                button.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
+                button.Appearance.Options.UseTextOptions = true;
+                button.Appearance.BackColor = UiTheme.SurfaceDarkHover;
+                button.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+                button.Appearance.BorderColor = UiTheme.BorderDark;
+                button.Appearance.Options.UseBackColor = true;
+                button.Appearance.Options.UseForeColor = true;
+                button.Appearance.Options.UseBorderColor = true;
+                button.Appearance.Options.UseFont = true;
                 button.Click += async (sender, e) => await AskAsync(example);
                 examples.Controls.Add(button);
             }
 
             conversation.Properties.ReadOnly = true;
+            conversation.Properties.Appearance.BackColor = UiTheme.SurfaceDark;
+            conversation.Properties.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+            conversation.Properties.Appearance.Font = new Font("Segoe UI", 10F, FontStyle.Regular);
+            conversation.Properties.Appearance.Options.UseBackColor = true;
+            conversation.Properties.Appearance.Options.UseForeColor = true;
+            conversation.Properties.Appearance.Options.UseFont = true;
+            conversation.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
+
             input.Properties.NullValuePrompt = "Sorunuzu buraya yazın...";
+            input.Properties.Appearance.BackColor = UiTheme.SurfaceDarkElevated;
+            input.Properties.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+            input.Properties.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Regular);
+            input.Properties.Appearance.Options.UseBackColor = true;
+            input.Properties.Appearance.Options.UseForeColor = true;
+            input.Properties.Appearance.Options.UseFont = true;
+            input.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
+            input.Height = 74;
+
             status.Text = "Yerel model: Qwen 2.5 3B (Ollama)";
+            status.Dock = DockStyle.Bottom;
+            status.Height = 28;
+            status.Padding = new Padding(8, 6, 8, 2);
+            UiTheme.ConfigureLabel(status, 8.5F, FontStyle.Bold, UiTheme.TextSecondaryDark);
+
+            send.Text = "Gönder";
+            send.Height = 42;
+            send.Appearance.BackColor = UiTheme.Blue600;
+            send.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+            send.Appearance.BorderColor = UiTheme.Blue600;
+            send.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            send.Appearance.Options.UseBackColor = true;
+            send.Appearance.Options.UseForeColor = true;
+            send.Appearance.Options.UseBorderColor = true;
+            send.Appearance.Options.UseFont = true;
+            send.ButtonStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
             send.Click += async (sender, e) => await AskAsync(input.Text.Trim());
 
             // Eklenme sırası yerleşimi belirler.

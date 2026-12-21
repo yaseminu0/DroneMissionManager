@@ -15,20 +15,40 @@ namespace DroneMissionManager.Pages
         public DashboardPage(Action<string> navigate)
         {
             Dock = DockStyle.Fill;
-            Padding = new Padding(12);
+            BackColor = UiTheme.Navy900;
+            Padding = new Padding(18, 12, 18, 16);
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 95));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
             Controls.Add(layout);
 
-            FlowLayoutPanel actions = new() { Dock = DockStyle.Fill };
+            FlowLayoutPanel actions = new()
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.LeftToRight,
+                Padding = new Padding(0, 2, 0, 6),
+                BackColor = UiTheme.Navy900
+            };
             foreach (string page in new[]
                      { "İHA Yönetimi", "Görev Yönetimi", "Uçuş Kayıtları", "Yapay Zekâ Asistanı" })
             {
                 // Sayfa, tıklama olayı bittikten sonra değiştirilir.
-                actions.Controls.Add(UiKit.CreateButton(page, () => BeginInvoke(() => navigate(page))));
+                SimpleButton action = UiKit.CreateButton(page, () => BeginInvoke(() => navigate(page)));
+                action.Height = 34;
+                action.Width = 158;
+                action.Margin = new Padding(0, 0, 8, 0);
+                action.Appearance.BackColor = UiTheme.SurfaceDarkElevated;
+                action.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+                action.Appearance.BorderColor = UiTheme.BorderDark;
+                action.Appearance.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+                action.Appearance.Options.UseBackColor = true;
+                action.Appearance.Options.UseForeColor = true;
+                action.Appearance.Options.UseBorderColor = true;
+                action.Appearance.Options.UseFont = true;
+                action.ButtonStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
+                actions.Controls.Add(action);
             }
             layout.Controls.Add(actions, 0, 0);
 
@@ -86,6 +106,7 @@ namespace DroneMissionManager.Pages
             {
                 row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / controls.Length));
                 controls[i].Dock = DockStyle.Fill;
+                controls[i].Margin = new Padding(i == 0 ? 0 : 5, 5, i == controls.Length - 1 ? 0 : 5, 5);
                 row.Controls.Add(controls[i], i, 0);
             }
 
@@ -100,13 +121,28 @@ namespace DroneMissionManager.Pages
                 Dock = DockStyle.Fill,
                 AutoSizeMode = LabelAutoSizeMode.None
             };
-            label.Appearance.Font = new Font("Segoe UI", 15, FontStyle.Bold);
+            label.Appearance.Font = new Font("Segoe UI", 21, FontStyle.Bold);
+            label.Appearance.ForeColor = UiTheme.TextPrimaryDark;
             label.Appearance.TextOptions.HAlignment = HorzAlignment.Center;
+            label.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
             label.Appearance.TextOptions.WordWrap = WordWrap.Wrap;
             label.Appearance.Options.UseFont = true;
+            label.Appearance.Options.UseForeColor = true;
             label.Appearance.Options.UseTextOptions = true;
 
-            GroupControl card = new() { Text = title };
+            GroupControl card = new()
+            {
+                Text = title,
+                BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple
+            };
+            card.Appearance.BackColor = UiTheme.SurfaceDarkElevated;
+            card.Appearance.ForeColor = UiTheme.TextSecondaryDark;
+            card.Appearance.BorderColor = UiTheme.BorderDark;
+            card.Appearance.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            card.Appearance.Options.UseBackColor = true;
+            card.Appearance.Options.UseForeColor = true;
+            card.Appearance.Options.UseBorderColor = true;
+            card.Appearance.Options.UseFont = true;
             card.Controls.Add(label);
             return card;
         }
@@ -114,17 +150,44 @@ namespace DroneMissionManager.Pages
         private static Control Chart(string title, Dictionary<string, int> values)
         {
             if (values.Count == 0)
-                return Card(title, "Henüz kayıt yok");
+                return EmptyPanel(title, "Henüz kayıt yok");
 
             Series series = new(title, ViewType.Bar);
             foreach (var (name, count) in values)
                 series.Points.Add(new SeriesPoint(name, count));
             series.LabelsVisibility = DefaultBoolean.True;
+            series.Label.TextPattern = "{V:0}";
 
             ChartControl chart = new();
             chart.Series.Add(series);
-            chart.Titles.Add(new ChartTitle { Text = title });
+            chart.BackColor = UiTheme.SurfaceDarkElevated;
+            chart.AppearanceName = "Gray";
+            chart.BorderOptions.Visibility = DefaultBoolean.False;
+            chart.Titles.Add(new ChartTitle
+            {
+                Text = title,
+                TextColor = UiTheme.TextPrimaryDark,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                Dock = ChartTitleDockStyle.Top,
+                Indent = 8
+            });
             chart.Legend.Visibility = DefaultBoolean.False;
+
+            if (chart.Diagram is XYDiagram diagram)
+            {
+                diagram.AxisX.Label.TextColor = UiTheme.TextSecondaryDark;
+                diagram.AxisX.Label.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
+                diagram.AxisY.Label.TextColor = UiTheme.TextSecondaryDark;
+                diagram.AxisY.Label.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
+                diagram.AxisY.Label.TextPattern = "{V:0}";
+                diagram.AxisY.WholeRange.Auto = false;
+                diagram.AxisY.WholeRange.MinValue = 0d;
+                diagram.AxisY.WholeRange.MaxValue = (double)Math.Max(1, values.Values.Max());
+                diagram.AxisX.GridLines.Visible = false;
+                diagram.AxisY.GridLines.Visible = true;
+                diagram.AxisY.GridLines.Color = UiTheme.BorderDark;
+            }
+
             return chart;
         }
 
@@ -132,11 +195,58 @@ namespace DroneMissionManager.Pages
         {
             var (grid, view) = UiKit.CreateGrid(columns, searchable: false);
             view.OptionsView.ShowIndicator = false;
+            view.RowHeight = 34;
+            view.ColumnPanelRowHeight = 38;
             grid.DataSource = rows;
 
-            GroupControl group = new() { Text = title };
+            GroupControl group = new()
+            {
+                Text = title,
+                BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple
+            };
+            group.Appearance.BackColor = UiTheme.SurfaceDarkElevated;
+            group.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+            group.Appearance.BorderColor = UiTheme.BorderDark;
+            group.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            group.Appearance.Options.UseBackColor = true;
+            group.Appearance.Options.UseForeColor = true;
+            group.Appearance.Options.UseBorderColor = true;
+            group.Appearance.Options.UseFont = true;
             group.Controls.Add(grid);
             return group;
+        }
+
+        private static GroupControl EmptyPanel(string title, string message)
+        {
+            LabelControl label = new()
+            {
+                Text = message,
+                Dock = DockStyle.Fill,
+                AutoSizeMode = LabelAutoSizeMode.None
+            };
+            label.Appearance.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+            label.Appearance.ForeColor = UiTheme.TextSecondaryDark;
+            label.Appearance.TextOptions.HAlignment = HorzAlignment.Center;
+            label.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+            label.Appearance.Options.UseFont = true;
+            label.Appearance.Options.UseForeColor = true;
+            label.Appearance.Options.UseTextOptions = true;
+
+            GroupControl panel = new()
+            {
+                Text = title,
+                BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple
+            };
+            panel.Appearance.BackColor = UiTheme.SurfaceDarkElevated;
+            panel.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+            panel.Appearance.BorderColor = UiTheme.BorderDark;
+            panel.Appearance.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+            panel.Appearance.Options.UseBackColor = true;
+            panel.Appearance.Options.UseForeColor = true;
+            panel.Appearance.Options.UseBorderColor = true;
+            panel.Appearance.Options.UseFont = true;
+            panel.Controls.Add(label);
+            return panel;
         }
     }
 }

@@ -59,10 +59,10 @@ namespace DroneMissionManager.Forms
 
         protected override bool ConfirmSave(Flight flight) =>
             flight.DurationMinutes < WarningDurationMinutes ||
-            XtraMessageBox.Show(
+            UiKit.ConfirmWarning(
+                "Uzun Süre Uyarısı",
                 $"Uçuş süresi 24 saat veya daha uzun ({DisplayText.Duration(flight.DurationMinutes)}).\n" +
-                "Tarihler doğru mu?",
-                "Uzun Süre Uyarısı", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+                "Tarihler doğru mu?");
 
         protected override string DeleteQuestion(Flight flight)
         {
