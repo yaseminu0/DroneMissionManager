@@ -17,10 +17,25 @@ public sealed record Choice<T>(T Value, string Text)
 // Tüm ekranlarda ortak DevExpress ayarları.
 internal static class UiKit
 {
+    private static readonly float ScreenScale = ReadScreenScale();
+
+    // Tasarım ölçüsünü Windows ekran ölçeğine (%125, %150) uyarlar.
+    public static int Scale(int pixels) => (int)Math.Round(pixels * ScreenScale);
+    public static Size Scale(int width, int height) => new(Scale(width), Scale(height));
+
+    private static float ReadScreenScale()
+    {
+        using Graphics screen = Graphics.FromHwnd(IntPtr.Zero);
+        return screen.DpiX / 96F;
+    }
+
     public static (GridControl Grid, GridView View) CreateGrid(IEnumerable<ColumnSpec> columns, bool searchable = true)
     {
         GridControl grid = new() { Dock = DockStyle.Fill };
         grid.BackColor = UiTheme.SurfaceDarkElevated;
+        // Arama kutusunu DevExpress sonradan ekler; uygulamanın giriş stili o zaman verilir.
+        grid.ControlAdded += (sender, e) =>
+            e.Control!.HandleCreated += (panel, args) => UiTheme.ApplyTheme(e.Control, UiTheme.IsDark);
         GridView view = new(grid);
         grid.MainView = view;
         grid.ViewCollection.Add(view);
@@ -34,6 +49,11 @@ internal static class UiKit
         view.OptionsMenu.EnableColumnMenu = false;
         view.OptionsView.ShowFilterPanelMode = DevExpress.XtraGrid.Views.Base.ShowFilterPanelMode.Never;
         SetColumns(view, columns);
+        view.CustomDrawCell += (sender, e) =>
+        {
+            if (e.Column.FieldName is "Status" or "EventType")
+                StatusStyle.DrawCell(sender, e);
+        };
         return (grid, view);
     }
 
@@ -45,10 +65,14 @@ internal static class UiKit
         {
             var column = view.Columns.AddVisible(spec.Field, spec.Caption);
 
+            column.MinWidth = Scale(48);
+            if (spec.Field is "Status" or "EventType")
+                column.MinWidth = Scale(118);   // durum etiketi okunabilsin
             if (spec.IsDate)
             {
                 column.DisplayFormat.FormatType = FormatType.DateTime;
                 column.DisplayFormat.FormatString = "dd.MM.yyyy HH:mm";
+                column.MinWidth = Scale(132);   // saat bölümü kesilmesin
             }
         }
     }
@@ -155,21 +179,30 @@ internal static class UiKit
 
     public static SimpleButton CreateButton(string text, Action onClick, string role = "secondary")
     {
-        SimpleButton button = new()
-        {
-            Text = text,
-            Height = 36,
-            Width = 150,
-            ButtonStyle = BorderStyles.Simple
-        };
+        ActionButton button = new() { Text = text, Height = 36, Width = 150 };
         UiTheme.ConfigureButton(button, role);
         button.Click += (sender, e) => onClick();
         return button;
     }
 
+    // Kısa süreli, işi durdurmayan bilgi; ana pencere sağ altta gösterir.
+    public static event Action<string>? Notified;
+
+    // Kayıtlar değişince bildirimler ve göstergeler yenilenir.
+    public static event Action? DataChanged;
+
+    public static void Notify(string message)
+    {
+        SessionJournal.Info(message);
+        Notified?.Invoke(message);
+    }
+
+    public static void RaiseDataChanged() => DataChanged?.Invoke();
+
     public static void ShowError(Exception exception)
     {
         System.Diagnostics.Debug.WriteLine(exception);
+        SessionJournal.Error(ErrorMessages.From(exception));
         ShowDialog(
             "Hata",
             ErrorMessages.From(exception),
@@ -177,9 +210,9 @@ internal static class UiKit
             UiTheme.Red600);
     }
 
-    public static void ShowInfo(string message) =>
+    public static void ShowInfo(string message, string title = "Bilgi") =>
         ShowDialog(
-            "Bilgi",
+            title,
             message,
             MessageBoxButtons.OK,
             UiTheme.Blue600);
@@ -287,13 +320,12 @@ internal static class UiKit
         DialogResult result,
         string role)
     {
-        SimpleButton button = new()
+        ActionButton button = new()
         {
             Text = text,
             DialogResult = result,
             Size = new Size(108, 38),
-            Margin = new Padding(6, 0, 0, 0),
-            ButtonStyle = BorderStyles.Simple
+            Margin = new Padding(6, 0, 0, 0)
         };
         UiTheme.ConfigureButton(button, role);
         button.Appearance.TextOptions.HAlignment = HorzAlignment.Center;
@@ -302,13 +334,20 @@ internal static class UiKit
         return button;
     }
 
-    public static void Export(GridControl grid, string fileName, bool pdf)
+    public static void Export(GridControl grid, string fileName) =>
+        SaveFile(fileName, "xlsx", "Excel dosyası", path => grid.ExportToXlsx(path));
+
+    public static void ExportCsv(GridControl grid, string fileName) =>
+        SaveFile(fileName, "csv", "CSV dosyası", path => grid.ExportToCsv(path,
+            new DevExpress.XtraPrinting.CsvExportOptionsEx { Encoding = System.Text.Encoding.UTF8 }));
+
+    // Kayıt yerini sorar ve dosya hatalarını kullanıcıya açıklar.
+    public static void SaveFile(string fileName, string extension, string description, Action<string> save)
     {
-        string extension = pdf ? "pdf" : "xlsx";
         using SaveFileDialog dialog = new()
         {
             FileName = $"{fileName}.{extension}",
-            Filter = pdf ? "PDF dosyası|*.pdf" : "Excel dosyası|*.xlsx"
+            Filter = $"{description}|*.{extension}"
         };
 
         if (dialog.ShowDialog() != DialogResult.OK)
@@ -316,13 +355,13 @@ internal static class UiKit
 
         try
         {
-            if (pdf) grid.ExportToPdf(dialog.FileName);
-            else grid.ExportToXlsx(dialog.FileName);
-            ShowInfo("Dosya kaydedildi.");
+            save(dialog.FileName);
+            Notify($"Dosya kaydedildi: {Path.GetFileName(dialog.FileName)}");
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            ShowInfo("Dosya yazılamadı. Dosya başka bir programda açık olabilir.");
+            ShowInfo("Dosya yazılamadı. Dosya başka bir programda açık olabilir " +
+                     "veya klasöre yazma izniniz olmayabilir.");
         }
     }
 }

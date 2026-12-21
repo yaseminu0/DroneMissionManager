@@ -1,0 +1,100 @@
+using DevExpress.XtraEditors;
+using DroneMissionManager.Common;
+using DroneMissionManager.Forms;
+using DroneMissionManager.Services;
+
+namespace DroneMissionManager.Pages
+{
+    // İHA, görev, uçuş ve günlüklerde tek kutudan arama.
+    public sealed class SearchPage : XtraUserControl, IThemeAware
+    {
+        private readonly TextEdit input = new() { Dock = DockStyle.Fill };
+        private readonly CardPanel results;
+        private readonly DevExpress.XtraGrid.GridControl grid;
+        private readonly DevExpress.XtraGrid.Views.Grid.GridView view;
+        private readonly Control empty;
+        private readonly LabelControl emptyText;
+        private readonly System.Windows.Forms.Timer delay = new() { Interval = 250 };
+        private readonly string initialText;
+        private DataSnapshot? data;
+
+        public SearchPage(string text, Action<string, int?> navigate)
+        {
+            initialText = text;
+            Dock = DockStyle.Fill;
+            Padding = new Padding(16, 10, 16, 12);
+
+            input.Properties.NullValuePrompt = "Model, seri no, görev adı, konum, not veya olay yazın...";
+            UiTheme.ConfigureInput(input);
+            input.Font = AppFonts.Body(12F);
+            CardPanel searchCard = new("", input) { Dock = DockStyle.Top, Height = 64 };
+            Panel gap = new() { Dock = DockStyle.Top, Height = 10 };
+
+            (grid, view) = UiKit.CreateGrid(new[]
+            {
+                new ColumnSpec(nameof(SearchResult.Type), "Tür"),
+                new ColumnSpec(nameof(SearchResult.Title), "Kayıt"),
+                new ColumnSpec(nameof(SearchResult.Detail), "Ayrıntı"),
+                new ColumnSpec(nameof(SearchResult.Status), "Durum")
+            }, searchable: false);
+            view.Columns[nameof(SearchResult.Type)].MaxWidth = 90;
+            view.Columns[nameof(SearchResult.Status)].Width = 90;
+            view.Columns[nameof(SearchResult.Detail)].Width = 260;
+            view.RowClick += (sender, e) =>
+            {
+                if (e.Clicks == 2 && view.GetRow(e.RowHandle) is SearchResult row)
+                    navigate(row.Page, row.Id);
+            };
+
+            empty = DashboardCharts.Empty("");
+            emptyText = (LabelControl)empty;
+            results = new CardPanel("Sonuçlar", grid) { Note = "Kaydı açmak için çift tıklayın" };
+            results.Controls.Add(empty);
+
+            Controls.Add(results);
+            Controls.Add(gap);
+            Controls.Add(searchCard);
+
+            input.EditValueChanged += (sender, e) => { delay.Stop(); delay.Start(); };
+            delay.Tick += (sender, e) => { delay.Stop(); Search(); };
+            Load += (sender, e) =>
+            {
+                BackColor = UiTheme.Workspace;
+                input.Text = initialText;
+                Search();
+                input.Focus();
+            };
+        }
+
+        void IThemeAware.ApplyTheme(bool dark) => BackColor = UiTheme.Workspace;
+
+        private void Search()
+        {
+            try
+            {
+                data ??= new SnapshotService().Load();
+                List<SearchResult> found = SearchService.Find(data, input.Text);
+                grid.DataSource = found;
+                results.Title = found.Count == 0 ? "Sonuçlar" : $"Sonuçlar ({found.Count})";
+                emptyText.Text = string.IsNullOrWhiteSpace(input.Text)
+                    ? "Aramaya başlamak için yukarıya yazın"
+                    : $"\"{input.Text.Trim()}\" için kayıt bulunamadı";
+                grid.Visible = found.Count > 0;
+                empty.Visible = found.Count == 0;
+            }
+            catch (Exception exception)
+            {
+                emptyText.Text = ErrorMessages.From(exception);
+                grid.Visible = false;
+                empty.Visible = true;
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                delay.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+}

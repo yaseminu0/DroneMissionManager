@@ -34,7 +34,7 @@ namespace DroneMissionManager.Pages
                 Padding = new Padding(0, 0, 0, 12),
                 BackColor = UiTheme.Navy900
             };
-            label.Appearance.Font = new Font("Segoe UI", size, style);
+            label.Appearance.Font = AppFonts.Body(size, style);
             label.Appearance.ForeColor = size >= 18
                 ? UiTheme.TextPrimaryDark
                 : UiTheme.TextSecondaryDark;

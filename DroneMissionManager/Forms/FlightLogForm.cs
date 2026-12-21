@@ -1,5 +1,5 @@
 using DevExpress.XtraEditors;
-using DevExpress.XtraGrid.Views.Grid;
+using DevExpress.XtraGrid.Views.Tile;
 using DroneMissionManager.Common;
 using DroneMissionManager.Models;
 using DroneMissionManager.Repositories;
@@ -7,12 +7,14 @@ using DroneMissionManager.Services;
 
 namespace DroneMissionManager.Forms
 {
+    // Uçuş günlükleri: zaman çizelgesi ve tablo aynı kayıtların iki görünümüdür.
     public class FlightLogForm : CrudForm<FlightLog, LogRow>
     {
         private readonly ComboBoxEdit flight = UiKit.CreateCombo();
         private readonly ComboBoxEdit eventType = UiKit.CreateCombo(DisplayText.EventTypes);
         private readonly DateEdit recordedAt = UiKit.CreateDateTime();
         private readonly MemoEdit message = new();
+        private readonly TileView timeline;
 
         public FlightLogForm() : base(new FlightLogRepository())
         {
@@ -20,8 +22,42 @@ namespace DroneMissionManager.Forms
             AddField("Olay Türü", eventType);
             AddField("Kayıt Tarihi", recordedAt);
             AddField("Açıklama", message);
+
+            AddCommand(new("Görünüm", "Zaman Çizelgesi", AppIcons.Timeline, () => ShowView(chronological: true))
+                { Hint = "Olayları oluş sırasıyla gösterir." });
+            AddCommand(new("Görünüm", "Tablo", AppIcons.Table, () => ShowView(chronological: false))
+                { Hint = "Olayları sıralanabilir ve aranabilir tablo olarak gösterir." });
             Build();
-            View.RowStyle += HighlightRow;
+
+            timeline = LogCards.CreateTimeline(Grid);
+            timeline.ItemClick += (sender, e) => SelectRow(timeline.GetRow(e.Item.RowHandle));
+            timeline.ItemDoubleClick += (sender, e) => OpenEditor(isNew: false);
+            AttachView(timeline);
+            Grid.MainView = timeline;
+        }
+
+        protected override EntityText Info => new("Günlük Kaydı",
+            "Uçuş, olay türü ve açıklama zorunludur.\n\nKayıtlar elle girilir; İHA'dan otomatik okunmaz.",
+            AppIcons.FlightLog, "Ayrıntıları görmek için bir olaya tıklayın.");
+
+        protected override FilterSpec? Filter => new("Olay türü", nameof(LogRow.EventType),
+            DisplayText.EventTypes.Values, nameof(LogRow.RecordedAt));
+
+        protected override RecordDetail Describe(FlightLog log)
+        {
+            LogRow row = LogRow.From(log);
+            return new(row.Message, $"Uçuş #{row.FlightId}", row.EventType, new[]
+            {
+                ("Tarih", $"{row.RecordedAt:dd.MM.yyyy HH:mm}"), ("İHA", row.Drone), ("Kayıt No", $"{row.Id}")
+            });
+        }
+
+        protected override void OnThemeChanged() => LogCards.ApplyTheme(timeline);
+
+        private void ShowView(bool chronological)
+        {
+            Grid.MainView = chronological ? timeline : View;
+            ClearSelection();
         }
 
         protected override IEnumerable<ColumnSpec> ColumnSpecs => Columns.Logs;
@@ -55,21 +91,6 @@ namespace DroneMissionManager.Forms
             eventType.SelectedIndex = -1;
             recordedAt.EditValue = DateTime.Now;
             message.Text = "";
-        }
-
-        // Uyarı ve hata satırları renklendirilir.
-        private void HighlightRow(object sender, RowStyleEventArgs e)
-        {
-            if (e.RowHandle < 0 || View.GetRow(e.RowHandle) is not LogRow row)
-                return;
-
-            if (row.EventType == DisplayText.EventTypes["Warning"])
-                e.Appearance.BackColor = Color.FromArgb(112, 78, 20);
-            else if (row.EventType == DisplayText.EventTypes["Information"])
-                e.Appearance.BackColor = UiTheme.SurfaceDark;
-            else if (row.EventType == DisplayText.EventTypes["Error"])
-                e.Appearance.BackColor = Color.FromArgb(118, 54, 54);
-            e.Appearance.ForeColor = UiTheme.TextPrimaryDark;
         }
     }
 }

@@ -26,6 +26,29 @@ namespace DroneMissionManager.Forms
             Build();
         }
 
+        protected override EntityText Info => new("Uçuş",
+            "İHA ve kalkış zamanı zorunludur. Uçuş sürüyorsa iniş alanını boş bırakın.\n\n" +
+            "Süre, kalkış ve iniş zamanlarından hesaplanır.",
+            AppIcons.Flight, "Ayrıntıları görmek için tablodan bir uçuş seçin.");
+
+        protected override int EditorHeight => 560;
+
+        protected override FilterSpec? Filter => new("İniş durumu", nameof(FlightRow.State),
+            new[] { FlightRow.Landed, FlightRow.InAir }, nameof(FlightRow.Takeoff));
+
+        protected override RecordDetail Describe(Flight flight)
+        {
+            FlightRow row = FlightRow.From(flight);
+            return new($"Uçuş #{row.Id}", row.Drone, "", new[]
+            {
+                ("İniş durumu", row.State), ("Görev", row.Mission),
+                ("Kalkış", $"{row.Takeoff:dd.MM.yyyy HH:mm}"),
+                ("İniş", row.Landing?.ToString("dd.MM.yyyy HH:mm") ?? "Girilmedi"),
+                ("Süre", row.Landing == null ? "İnişten sonra hesaplanır" : DisplayText.Duration(row.Minutes)),
+                ("Notlar", row.Notes)
+            });
+        }
+
         protected override IEnumerable<ColumnSpec> ColumnSpecs => Columns.Flights;
         protected override FlightRow ToRow(Flight entity) => FlightRow.From(entity);
 

@@ -77,7 +77,7 @@ internal sealed class StatusBadge : LabelControl, IThemeAware
         AutoSizeMode = LabelAutoSizeMode.None;
         Height = 26;
         Width = 128;
-        Appearance.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+        Appearance.Font = AppFonts.Body(9F, FontStyle.Bold);
         Appearance.Options.UseFont = true;
         Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
         Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;

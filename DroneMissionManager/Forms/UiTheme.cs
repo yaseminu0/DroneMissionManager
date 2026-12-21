@@ -35,59 +35,59 @@ internal static class UiTheme
         Color AlternateRow);
 
     private static readonly Palette Light = new(
-        ColorTranslator.FromHtml("#101D31"),
-        ColorTranslator.FromHtml("#F3F6FA"),
+        ColorTranslator.FromHtml("#0D1B30"),
+        ColorTranslator.FromHtml("#EDF1F6"),
         ColorTranslator.FromHtml("#FFFFFF"),
         ColorTranslator.FromHtml("#FFFFFF"),
         ColorTranslator.FromHtml("#FFFFFF"),
-        ColorTranslator.FromHtml("#EAF1F8"),
-        ColorTranslator.FromHtml("#D8E1EC"),
-        ColorTranslator.FromHtml("#172B46"),
-        ColorTranslator.FromHtml("#64758B"),
-        ColorTranslator.FromHtml("#2878D0"),
-        ColorTranslator.FromHtml("#1F64AE"),
-        ColorTranslator.FromHtml("#E6F1FD"),
-        ColorTranslator.FromHtml("#159B75"),
-        ColorTranslator.FromHtml("#E4F5EF"),
-        ColorTranslator.FromHtml("#E99A32"),
-        ColorTranslator.FromHtml("#FFF4E4"),
-        ColorTranslator.FromHtml("#D94B4B"),
-        ColorTranslator.FromHtml("#FCECEC"),
-        ColorTranslator.FromHtml("#805AD5"),
-        ColorTranslator.FromHtml("#E4F0FC"),
+        ColorTranslator.FromHtml("#E6EDF6"),
+        ColorTranslator.FromHtml("#D0D9E4"),
+        ColorTranslator.FromHtml("#10233F"),
+        ColorTranslator.FromHtml("#586A82"),
+        ColorTranslator.FromHtml("#1F5FB4"),
+        ColorTranslator.FromHtml("#17498C"),
+        ColorTranslator.FromHtml("#E3EDF9"),
+        ColorTranslator.FromHtml("#11805F"),
+        ColorTranslator.FromHtml("#DFF3EC"),
+        ColorTranslator.FromHtml("#B4690E"),
+        ColorTranslator.FromHtml("#FDF0DD"),
+        ColorTranslator.FromHtml("#C43D3D"),
+        ColorTranslator.FromHtml("#FBE7E7"),
+        ColorTranslator.FromHtml("#6B4FC0"),
+        ColorTranslator.FromHtml("#DCE8F7"),
         ColorTranslator.FromHtml("#F7F9FC"));
 
     private static readonly Palette Dark = new(
-        ColorTranslator.FromHtml("#101D31"),
-        ColorTranslator.FromHtml("#121E30"),
-        ColorTranslator.FromHtml("#18273B"),
-        ColorTranslator.FromHtml("#1C2B40"),
-        ColorTranslator.FromHtml("#22334A"),
-        ColorTranslator.FromHtml("#2A3D57"),
-        ColorTranslator.FromHtml("#34465E"),
-        ColorTranslator.FromHtml("#EDF3FA"),
-        ColorTranslator.FromHtml("#AAB9CB"),
-        ColorTranslator.FromHtml("#4A99ED"),
-        ColorTranslator.FromHtml("#6DACEF"),
-        ColorTranslator.FromHtml("#233D5A"),
-        ColorTranslator.FromHtml("#3AB88E"),
-        ColorTranslator.FromHtml("#1D463C"),
-        ColorTranslator.FromHtml("#F0AE52"),
-        ColorTranslator.FromHtml("#4C3B25"),
-        ColorTranslator.FromHtml("#F07676"),
-        ColorTranslator.FromHtml("#4D2B35"),
+        ColorTranslator.FromHtml("#0A1424"),
+        ColorTranslator.FromHtml("#0A1322"),
+        ColorTranslator.FromHtml("#0E1A2D"),
+        ColorTranslator.FromHtml("#121F35"),
+        ColorTranslator.FromHtml("#15253E"),
+        ColorTranslator.FromHtml("#1D3150"),
+        ColorTranslator.FromHtml("#273B59"),
+        ColorTranslator.FromHtml("#EEF3FA"),
+        ColorTranslator.FromHtml("#A3B3C8"),
+        ColorTranslator.FromHtml("#4C8DF0"),
+        ColorTranslator.FromHtml("#76A9F5"),
+        ColorTranslator.FromHtml("#1A3356"),
+        ColorTranslator.FromHtml("#3DB88F"),
+        ColorTranslator.FromHtml("#153C36"),
+        ColorTranslator.FromHtml("#EBAA4C"),
+        ColorTranslator.FromHtml("#42331F"),
+        ColorTranslator.FromHtml("#F07272"),
+        ColorTranslator.FromHtml("#45252F"),
         ColorTranslator.FromHtml("#A78BFA"),
-        ColorTranslator.FromHtml("#244F82"),
-        ColorTranslator.FromHtml("#1A293D"));
+        ColorTranslator.FromHtml("#1E4274"),
+        ColorTranslator.FromHtml("#13223A"));
 
     private static Palette current = Light;
 
     public static bool IsDark { get; private set; }
-    public static Font FamilyRegular { get; } = new("Segoe UI", 10F, FontStyle.Regular);
-    public static Font FamilyMedium { get; } = new("Segoe UI", 10F, FontStyle.Bold);
-    public static Font FamilyTitle { get; } = new("Segoe UI", 22F, FontStyle.Bold);
-    public static Font FamilySection { get; } = new("Segoe UI", 14F, FontStyle.Bold);
-    public static Font FamilyCardValue { get; } = new("Segoe UI", 26F, FontStyle.Bold);
+    public static Font FamilyRegular { get; } = AppFonts.Body(10F);
+    public static Font FamilyMedium { get; } = AppFonts.Body(10F, FontStyle.Bold);
+    public static Font FamilyTitle { get; } = AppFonts.Heading(22F);
+    public static Font FamilySection { get; } = AppFonts.Heading(14F);
+    public static Font FamilyCardValue { get; } = AppFonts.Heading(26F);
 
     public static Color Navy950 => current.Sidebar;
     public static Color Navy900 => current.Workspace;
@@ -126,7 +126,10 @@ internal static class UiTheme
 
     public static void ConfigureLabel(LabelControl label, float size, FontStyle style, Color color)
     {
-        label.Appearance.Font = new Font("Segoe UI", size, style);
+        // Büyük ve kalın yazılar başlıktır.
+        label.Appearance.Font = size >= 12F && style == FontStyle.Bold
+            ? AppFonts.Heading(size)
+            : AppFonts.Body(size, style);
         label.Appearance.ForeColor = color;
         label.Appearance.Options.UseFont = true;
         label.Appearance.Options.UseForeColor = true;
@@ -137,7 +140,7 @@ internal static class UiTheme
     {
         input.BackColor = SurfaceDarkElevated;
         input.ForeColor = TextPrimaryDark;
-        input.Font = new Font("Segoe UI", 9.5F, FontStyle.Regular);
+        input.Font = AppFonts.Body(9.5F, FontStyle.Regular);
         input.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
         input.Tag ??= "input";
 
@@ -198,7 +201,7 @@ internal static class UiTheme
         else if (control is GridControl grid)
         {
             grid.BackColor = surface;
-            if (grid.MainView is GridView view)
+            foreach (GridView view in grid.ViewCollection.OfType<GridView>())
                 ConfigureGrid(view);
         }
         else if (control is GroupControl group)
@@ -236,11 +239,21 @@ internal static class UiTheme
         }
         else if (control is TableLayoutPanel or FlowLayoutPanel)
         {
-            control.BackColor = workspace;
+            control.BackColor = IsInsideCard(control) ? SurfaceDark : workspace;
         }
 
         foreach (Control child in control.Controls)
             ApplyThemeToControl(child, workspace, surface, primary, secondary, border, dark);
+    }
+
+    private static bool IsInsideCard(Control control)
+    {
+        for (Control? parent = control.Parent; parent != null; parent = parent.Parent)
+        {
+            if (parent is CardPanel)
+                return true;
+        }
+        return false;
     }
 
     public static void ConfigureButton(SimpleButton button, string? role = null)
@@ -259,7 +272,8 @@ internal static class UiTheme
         };
         Color foreground = resolvedRole switch
         {
-            "secondary" or "warning" => TextPrimaryDark,
+            "secondary" => TextPrimaryDark,
+            "warning" => IsDark ? Workspace : Color.White,
             _ => Color.White
         };
         Color border = resolvedRole == "secondary" ? BorderDark : background;
@@ -267,11 +281,19 @@ internal static class UiTheme
         button.Appearance.BackColor = background;
         button.Appearance.ForeColor = foreground;
         button.Appearance.BorderColor = border;
-        button.Appearance.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        button.Appearance.Font = AppFonts.Body(9.5F, FontStyle.Bold);
         button.Appearance.Options.UseBackColor = true;
         button.Appearance.Options.UseForeColor = true;
         button.Appearance.Options.UseBorderColor = true;
         button.Appearance.Options.UseFont = true;
+
+        // Kullanılamayan düğme rengini yitirir; tıklanabilir gibi görünmez.
+        button.AppearanceDisabled.BackColor = Workspace;
+        button.AppearanceDisabled.ForeColor = TextSecondaryDark;
+        button.AppearanceDisabled.BorderColor = BorderDark;
+        button.AppearanceDisabled.Options.UseBackColor = true;
+        button.AppearanceDisabled.Options.UseForeColor = true;
+        button.AppearanceDisabled.Options.UseBorderColor = true;
     }
 
     private static string GetTextRole(Color color)
@@ -307,13 +329,13 @@ internal static class UiTheme
     {
         view.Appearance.HeaderPanel.BackColor = SurfaceDarkElevated;
         view.Appearance.HeaderPanel.ForeColor = TextSecondaryDark;
-        view.Appearance.HeaderPanel.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        view.Appearance.HeaderPanel.Font = AppFonts.Body(9.5F, FontStyle.Bold);
         view.Appearance.HeaderPanel.Options.UseBackColor = true;
         view.Appearance.HeaderPanel.Options.UseForeColor = true;
         view.Appearance.HeaderPanel.Options.UseFont = true;
         view.Appearance.HeaderPanel.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Near;
 
-        view.Appearance.Row.Font = new Font("Segoe UI", 9.5F, FontStyle.Regular);
+        view.Appearance.Row.Font = AppFonts.Body(9.5F, FontStyle.Regular);
         view.Appearance.Row.ForeColor = TextPrimaryDark;
         view.Appearance.Row.BackColor = SurfaceDarkElevated;
         view.Appearance.Row.Options.UseFont = true;
@@ -328,6 +350,10 @@ internal static class UiTheme
         view.Appearance.FocusedRow.ForeColor = TextPrimaryDark;
         view.Appearance.FocusedRow.Options.UseBackColor = true;
         view.Appearance.FocusedRow.Options.UseForeColor = true;
+        view.Appearance.HideSelectionRow.BackColor = SelectedDark;
+        view.Appearance.HideSelectionRow.ForeColor = TextPrimaryDark;
+        view.Appearance.HideSelectionRow.Options.UseBackColor = true;
+        view.Appearance.HideSelectionRow.Options.UseForeColor = true;
         view.Appearance.SelectedRow.BackColor = SelectedDark;
         view.Appearance.SelectedRow.ForeColor = TextPrimaryDark;
         view.Appearance.SelectedRow.Options.UseBackColor = true;
@@ -339,7 +365,11 @@ internal static class UiTheme
         view.OptionsSelection.MultiSelect = false;
         view.OptionsView.ShowGroupPanel = false;
         view.OptionsView.ShowIndicator = false;
-        view.OptionsView.RowAutoHeight = true;
+        view.OptionsView.ShowVerticalLines = DevExpress.Utils.DefaultBoolean.False;
+        view.FocusRectStyle = DrawFocusRectStyle.None;
+        view.Appearance.HorzLine.BackColor = BorderDark;
+        view.Appearance.HorzLine.Options.UseBackColor = true;
+        view.OptionsView.RowAutoHeight = false;
         view.RowHeight = 38;
         view.ColumnPanelRowHeight = 42;
         view.OptionsView.EnableAppearanceEvenRow = true;

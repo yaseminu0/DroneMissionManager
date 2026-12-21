@@ -1,83 +1,114 @@
-using DevExpress.LookAndFeel;
+using DevExpress.Utils;
+using DevExpress.Utils.Animation;
+using DevExpress.XtraBars;
+using DevExpress.XtraBars.Alerter;
+using DevExpress.XtraBars.Navigation;
+using DevExpress.XtraBars.Ribbon;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
+using DroneMissionManager.Common;
 using DroneMissionManager.Forms;
 using DroneMissionManager.Pages;
+using DroneMissionManager.Services;
+using DroneMissionManager.Services.Health;
 
 namespace DroneMissionManager
 {
-    public partial class Form1 : XtraForm
+    // Ana pencere: komut çubuğu (Ribbon), yan menü (Accordion), içerik ve durum çubuğu.
+    public partial class Form1 : RibbonForm
     {
-        private readonly Dictionary<string, Func<Control>> pages;
-        private readonly Dictionary<string, SimpleButton> menuButtons = new();
-        private readonly Dictionary<string, string> pageDescriptions = new()
-        {
-            ["Kontrol Paneli"] = "Operasyonel durumun genel görünümü",
-            ["İHA Yönetimi"] = "İHA envanteri, batarya ve durum yönetimi",
-            ["Görev Yönetimi"] = "Görev planlama ve İHA atama işlemleri",
-            ["Uçuş Kayıtları"] = "Kalkış, iniş ve uçuş süresi kayıtları",
-            ["Uçuş Günlükleri"] = "Uçuşlara ait olay ve sistem kayıtları",
-            ["Yapay Zekâ Asistanı"] = "Veri destekli operasyonel analiz",
-            ["Raporlar"] = "Envanter, görev ve uçuş raporları",
-            ["Ayarlar"] = "Sistem bileşenlerinin çalışma durumu",
-            ["Sistem Hakkında"] = "Uygulama sürümü ve ürün bilgileri"
-        };
-        private readonly Dictionary<string, string> menuIcons = new()
-        {
-            ["Kontrol Paneli"] = "\uE80F",
-            ["İHA Yönetimi"] = "\uE7F4",
-            ["Görev Yönetimi"] = "\uE8A1",
-            ["Uçuş Kayıtları"] = "\uE81C",
-            ["Uçuş Günlükleri"] = "\uE8F2",
-            ["Yapay Zekâ Asistanı"] = "\uE99A",
-            ["Raporlar"] = "\uE9D9",
-            ["Ayarlar"] = "\uE713",
-            ["Sistem Hakkında"] = "\uE946"
-        };
+        private sealed record PageInfo(
+            string Group, string Title, string Description, string Icon, string Help, Func<Control> Create);
 
-        private readonly PanelControl sidebar = CreatePanel(UiTheme.Navy950);
-        private readonly PanelControl content = CreatePanel(UiTheme.Navy900);
-        private readonly PanelControl header = CreatePanel(UiTheme.Navy800);
-        private readonly FlowLayoutPanel navigationPanel = new()
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoScroll = true,
-            Padding = new Padding(10, 12, 10, 8),
-            BackColor = UiTheme.Navy950,
-            Margin = Padding.Empty
-        };
+        private const string HomePage = "Kontrol Paneli";
+        private const string SearchTitle = "Arama";
+        private const int SidebarWidth = 240;
+        private const int CompactSidebarWidth = 60;
+
+        private readonly IReadOnlyList<PageInfo> pages;
+        private readonly Dictionary<string, AccordionControlElement> menuItems = new();
+        private readonly Dictionary<PageCommand, BarButtonItem> commandItems = new();
+
+        private readonly RibbonControl ribbon = new();
+        private readonly RibbonStatusBar statusBar = new();
+        private readonly RibbonPage commandPage = new("İşlemler");
+        private readonly RibbonPageGroup viewGroup = CreateGroup("Görünüm");
+
+        private readonly PanelControl sidebar = CreatePanel(DockStyle.Left);
+        private readonly AccordionControl menu = new() { Dock = DockStyle.Fill };
+        private readonly PanelControl header = CreatePanel(DockStyle.Top);
+        private readonly PanelControl content = CreatePanel(DockStyle.Fill);
         private readonly LabelControl pageTitle = new();
         private readonly LabelControl pageSubtitle = new();
-        private readonly LabelControl sessionLabel = new();
-        private readonly SimpleButton themeButton = new()
-        {
-            Text = "Açık Mod",
-            Size = new Size(114, 38),
-            Margin = new Padding(8, 0, 0, 0)
-        };
-        private bool darkMode = true;
+        private readonly LabelControl brandTitle = new();
+        private readonly LabelControl brandSubtitle = new();
+
+        private readonly ButtonEdit searchBox = new() { Width = 280 };
+        private readonly SimpleButton alertButton;
+        private readonly AlertPanel alertPanel;
+        private readonly ConnectionBar connectionBar;
+        private readonly AlertControl toasts = new() { AutoFormDelay = 3500, FormMaxCount = 3, ShowPinButton = false };
+        private readonly TransitionManager transitions = new();
+
+        private readonly BarButtonItem themeItem = new();
+        private readonly BarStaticItem databaseStatus = new();
+        private readonly BarStaticItem assistantStatus = new();
+        private readonly BarStaticItem clock = new() { Alignment = BarItemLinkAlignment.Right };
+        private readonly System.Windows.Forms.Timer clockTimer = new() { Interval = 1000 };
+        private readonly System.Windows.Forms.Timer healthTimer = new() { Interval = 60_000 };
+
+        private ICommandPage? activeCommands;
+        private PageInfo? currentPage;
+        private string searchText = "";
+        private bool darkMode = UiTheme.IsDark;
 
         public Form1()
         {
-            pages = new Dictionary<string, Func<Control>>
+            pages = new List<PageInfo>
             {
-                ["Kontrol Paneli"] = () => new DashboardPage(ShowPage),
-                ["İHA Yönetimi"] = () => new DroneForm(),
-                ["Görev Yönetimi"] = () => new MissionForm(),
-                ["Uçuş Kayıtları"] = () => new FlightForm(),
-                ["Uçuş Günlükleri"] = () => new FlightLogForm(),
-                ["Yapay Zekâ Asistanı"] = () => new AiAssistantForm(),
-                ["Raporlar"] = () => new ReportsPage(),
-                ["Ayarlar"] = () => new SettingsPage(),
-                ["Sistem Hakkında"] = () => new AboutPage()
+                new("Operasyon", HomePage, "Operasyonel durumun genel görünümü", AppIcons.Dashboard,
+                    "Üstteki kartlara tıklayınca ilgili sayfa açılır. Haritada bir ile tıklayınca o ildeki görevler listelenir. Bütün değerler veritabanındaki kayıtlardan hesaplanır.",
+                    () => new DashboardPage(Navigate)),
+                new("Operasyon", "İHA Yönetimi", "İHA filosu, batarya ve durum yönetimi", AppIcons.Drone,
+                    "Yeni Kayıt ile İHA ekleyin. Bir karta tek tıklama ayrıntıları gösterir, çift tıklama düzenleme penceresini açar. Kartlar ve Tablo düğmeleri görünümü değiştirir.",
+                    () => new DroneForm()),
+                new("Operasyon", "Görev Yönetimi", "Görev planlama ve İHA atama işlemleri", AppIcons.Mission,
+                    "Listeden görev seçince ili haritada vurgulanır ve planlama uyarıları sağda görünür. Görevin haritada yer alması için konumda il adı geçmelidir.",
+                    () => new MissionForm()),
+                new("Operasyon", "Uçuş Kayıtları", "Kalkış, iniş ve uçuş süresi kayıtları", AppIcons.Flight,
+                    "Uçuş süresi kalkış ve iniş zamanlarından hesaplanır. Uçuş sürüyorsa inişi boş bırakın, sonra kaydı düzenleyin.",
+                    () => new FlightForm()),
+                new("Operasyon", "Uçuş Günlükleri", "Uçuşlara ait olay ve sistem kayıtları", AppIcons.FlightLog,
+                    "Olaylar zaman çizelgesinde veya tabloda gösterilir. Filtre düğmesi olay türüne ve tarihe göre süzer.",
+                    () => new FlightLogForm()),
+                new("Operasyon", "Bakım Panosu", "İHA'ların bakım durumu", AppIcons.Maintenance,
+                    "İHA kartını başka sütuna sürükleyince durumu veritabanında değişir. Aynı işi Bakıma Al ve Bakımı Bitir düğmeleri de yapar.",
+                    () => new MaintenancePage()),
+                new("Analiz", SearchTitle, "Bütün kayıtlarda tek kutudan arama", AppIcons.Search,
+                    "Birden çok kelime yazarsanız hepsini içeren kayıtlar bulunur. Kaydı açmak için satıra çift tıklayın.",
+                    () => new SearchPage(searchText, Navigate)),
+                new("Analiz", "Yapay Zekâ Asistanı", "Veri destekli operasyonel analiz", AppIcons.Assistant,
+                    "Sayım ve süre soruları veritabanından hesaplanır. Diğer yanıtlar yerel yapay zekâ modelinin yorumudur; sayıları tablolardan doğrulayın.",
+                    () => new AiAssistantForm()),
+                new("Analiz", "Raporlar", "Raporlar ve analiz grafikleri", AppIcons.Report,
+                    "Rapor türünü seçin; önizleme, veri tablosu ve analiz sekmeleri birlikte yenilenir. Çıktı düğmeleri PDF, Excel ve CSV dosyası üretir.",
+                    () => new ReportsPage()),
+                new("Sistem", "Sistem İzleme", "Bağlantı, oturum ve başarım bilgileri", AppIcons.Monitor,
+                    "Bağlantı süreleri sayfa açılınca ölçülür. Oturum kayıtları uygulama kapanınca silinir.",
+                    () => new MonitorPage()),
+                new("Sistem", "Ayarlar", "Tema ve sistem bileşenleri", AppIcons.Settings,
+                    "Seçtiğiniz tema bu bilgisayarda hatırlanır. Veritabanı bağlantısı DRONE_DB_CONNECTION ortam değişkeninden okunur.",
+                    () => new SettingsPage(SetTheme)),
+                new("Sistem", "Sistem Hakkında", "Uygulama sürümü ve ürün bilgileri", AppIcons.About,
+                    "Uygulamanın kapsamı ve kullanılan teknolojiler.", () => new AboutPage())
             };
 
-            UiTheme.SetDarkMode(darkMode);
+            alertButton = UiKit.CreateButton("Bildirimler", ToggleAlerts);
+            alertPanel = new AlertPanel(OpenAlert) { Visible = false };
+            connectionBar = new ConnectionBar(async () => await RefreshHealthAsync()) { Visible = false };
+
             InitializeInterface();
-            UserLookAndFeel.Default.SetSkinStyle("WXI", "Darkness");
-            ShowPage("Kontrol Paneli");
+            ShowPage(HomePage);
         }
 
         private void InitializeInterface()
@@ -86,173 +117,235 @@ namespace DroneMissionManager
             StartPosition = FormStartPosition.CenterScreen;
             WindowState = FormWindowState.Maximized;
             MinimumSize = new Size(1050, 650);
-            BackColor = UiTheme.Workspace;
+            IconOptions.SvgImage = AppIcons.Get(AppIcons.Drone);
 
-            TableLayoutPanel root = CreateLayout();
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 254));
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            Controls.Add(root);
-            root.Controls.Add(sidebar, 0, 0);
-
-            TableLayoutPanel sidebarLayout = CreateLayout();
-            sidebarLayout.ColumnCount = 1;
-            sidebarLayout.RowCount = 2;
-            sidebarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
-            sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            sidebar.Controls.Add(sidebarLayout);
-            sidebarLayout.Controls.Add(CreateBrand(), 0, 0);
-            sidebarLayout.Controls.Add(navigationPanel, 0, 1);
-
-            TableLayoutPanel mainLayout = CreateLayout();
-            mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
-            mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            root.Controls.Add(mainLayout, 1, 0);
-            mainLayout.Controls.Add(header, 0, 0);
-            mainLayout.Controls.Add(content, 0, 1);
-
-            TableLayoutPanel headerLayout = CreateLayout();
-            headerLayout.ColumnCount = 2;
-            headerLayout.RowCount = 1;
-            headerLayout.Padding = new Padding(28, 8, 24, 8);
-            headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62));
-            headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
-            header.Controls.Add(headerLayout);
-
-            TableLayoutPanel titleLayout = CreateLayout();
-            titleLayout.ColumnCount = 1;
-            titleLayout.RowCount = 2;
-            titleLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
-            titleLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-            pageTitle.Dock = DockStyle.Fill;
-            pageTitle.AutoSizeMode = LabelAutoSizeMode.None;
-            UiTheme.ConfigureLabel(pageTitle, 20F, FontStyle.Bold, UiTheme.TextPrimaryDark);
-            pageSubtitle.Dock = DockStyle.Fill;
-            pageSubtitle.AutoSizeMode = LabelAutoSizeMode.None;
-            UiTheme.ConfigureLabel(pageSubtitle, 9F, FontStyle.Regular, UiTheme.TextSecondaryDark);
-            titleLayout.Controls.Add(pageTitle, 0, 0);
-            titleLayout.Controls.Add(pageSubtitle, 0, 1);
-            headerLayout.Controls.Add(titleLayout, 0, 0);
-
-            FlowLayoutPanel headerActions = new()
+            BuildCommandBar();
+            BuildStatusBar();
+            BuildSidebar();
+            BuildHeader();
+            transitions.Transitions.Add(new Transition
             {
-                Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.RightToLeft,
-                WrapContents = false,
-                Padding = new Padding(0, 10, 0, 0),
-                Margin = Padding.Empty
-            };
-            sessionLabel.Text = "KONTROL MERKEZİ";
-            sessionLabel.AutoSizeMode = LabelAutoSizeMode.None;
-            sessionLabel.Size = new Size(140, 34);
-            sessionLabel.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
-            sessionLabel.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
-            sessionLabel.Appearance.Options.UseTextOptions = true;
-            UiTheme.ConfigureLabel(sessionLabel, 8.5F, FontStyle.Bold, UiTheme.Blue600);
-            headerActions.Controls.Add(themeButton);
-            headerActions.Controls.Add(sessionLabel);
-            headerLayout.Controls.Add(headerActions, 1, 0);
+                Control = content, TransitionType = new FadeTransition(), ShowWaitingIndicator = DefaultBoolean.False
+            });
+            transitions.FrameCount = 250;      // kısa ve göze batmayan geçiş
+            // Geçiş sürerken yüklenen grafik ve tablolar bitince yeniden çizilir.
+            transitions.AfterTransitionEnds += (transition, e) => content.Invalidate(true);
 
-            themeButton.Click += (sender, e) => ToggleTheme();
-            themeButton.ButtonStyle = BorderStyles.Simple;
-            themeButton.Tag = "secondary";
-            UiTheme.ConfigureButton(themeButton);
-
-            foreach (string title in pages.Keys)
-                AddMenuButton(title);
-
+            // Eklenme sırası yerleşimi belirler: içerik kalan alanı doldurur.
+            Controls.Add(alertPanel);       // en üstte durur, sayfayı daraltmaz
+            Controls.Add(content);
+            Controls.Add(connectionBar);
+            Controls.Add(header);
+            Controls.Add(sidebar);
+            Controls.Add(statusBar);
+            Controls.Add(ribbon);
+            Ribbon = ribbon;
+            StatusBar = statusBar;
             ApplyShellTheme();
+
+            content.Resize += (sender, e) => ArrangeAlerts();
+            content.LocationChanged += (sender, e) => ArrangeAlerts();
+            UiKit.Notified += ShowToast;
+            UiKit.DataChanged += RefreshAlerts;
+            clockTimer.Tick += (sender, e) => UpdateClock();
+            healthTimer.Tick += async (sender, e) => await RefreshHealthAsync();
+            Load += async (sender, e) =>
+            {
+                clockTimer.Start();
+                healthTimer.Start();
+                ActiveControl = menu;      // imleç arama kutusunda başlamasın
+                await RefreshHealthAsync();
+            };
+            FormClosed += (sender, e) =>
+            {
+                UiKit.Notified -= ShowToast;
+                UiKit.DataChanged -= RefreshAlerts;
+                clockTimer.Dispose();
+                healthTimer.Dispose();
+                toasts.Dispose();
+                transitions.Dispose();
+            };
+        }
+
+        // Ribbon, tek satırlık komut çubuğu olarak kullanılır; gezinme yalnızca yan menüdedir.
+        private void BuildCommandBar()
+        {
+            ribbon.RibbonStyle = RibbonControlStyle.Office2019;
+            ribbon.CommandLayout = CommandLayout.Simplified;
+            ribbon.ShowPageHeadersMode = ShowPageHeadersMode.Hide;
+            ribbon.ShowApplicationButton = DefaultBoolean.False;
+            ribbon.ShowDisplayOptionsMenuButton = DefaultBoolean.False;
+            ribbon.ShowExpandCollapseButton = DefaultBoolean.False;
+            ribbon.ToolbarLocation = RibbonQuickAccessToolbarLocation.Hidden;
+            ribbon.ShowToolbarCustomizeItem = false;
+            ribbon.StatusBar = statusBar;
+            ribbon.Pages.Add(commandPage);
+
+            themeItem.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Theme);
+            themeItem.SuperTip = CreateTip("Tema", "Açık ve koyu görünüm arasında geçiş yapar.");
+            themeItem.ItemClick += (sender, e) => ToggleTheme();
+
+            BarButtonItem menuItem = new() { Caption = "Yan Menü" };
+            menuItem.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Previous);
+            menuItem.SuperTip = CreateTip("Yan Menü", "Menüyü daraltır veya genişletir.");
+            menuItem.ItemClick += (sender, e) => ToggleSidebar();
+
+            BarButtonItem helpItem = new() { Caption = "Yardım" };
+            helpItem.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Help);
+            helpItem.SuperTip = CreateTip("Yardım", "Açık sayfanın kullanımını anlatır.");
+            helpItem.ItemClick += (sender, e) => ShowHelp();
+
+            foreach (BarButtonItem item in new[] { themeItem, menuItem, helpItem })
+            {
+                item.PaintStyle = BarItemPaintStyle.CaptionGlyph;
+                ribbon.Items.Add(item);
+                viewGroup.ItemLinks.Add(item);
+            }
+        }
+
+        private void BuildStatusBar()
+        {
+            statusBar.Ribbon = ribbon;
+            foreach (BarStaticItem item in new[] { databaseStatus, assistantStatus, clock })
+            {
+                item.PaintStyle = BarItemPaintStyle.CaptionGlyph;
+                ribbon.Items.Add(item);
+                statusBar.ItemLinks.Add(item);
+            }
+            databaseStatus.Caption = "PostgreSQL: denetleniyor...";
+            assistantStatus.Caption = "Yapay zekâ: denetleniyor...";
+            UpdateClock();
+        }
+
+        private void BuildSidebar()
+        {
+            sidebar.Width = SidebarWidth;
+            menu.ViewType = AccordionControlViewType.HamburgerMenu;
+            menu.AllowItemSelection = true;
+            menu.OptionsMinimizing.NormalWidth = SidebarWidth;
+            menu.OptionsMinimizing.MinimizedWidth = CompactSidebarWidth;
+            menu.ScrollBarMode = ScrollBarMode.Fluent;
+            foreach (AppearanceObject appearance in new[]
+                     { menu.Appearance.Item.Normal, menu.Appearance.Item.Hovered, menu.Appearance.Item.Pressed })
+            {
+                appearance.Font = AppFonts.Body(9.75F);
+                appearance.Options.UseFont = true;
+            }
+            menu.StateChanged += (sender, e) => ArrangeSidebar();
+
+            // Öğeler kök düzeydedir; menü daraltılınca simgeleri görünmeye devam eder.
+            foreach (var group in pages.GroupBy(page => page.Group))
+            {
+                if (menu.Elements.Count > 0)
+                    menu.Elements.Add(new AccordionControlSeparator());
+
+                foreach (PageInfo page in group)
+                {
+                    AccordionControlElement item = new(ElementStyle.Item)
+                    {
+                        Text = page.Title,
+                        Hint = page.Description
+                    };
+                    item.ImageOptions.SvgImage = AppIcons.Get(page.Icon);
+                    item.ImageOptions.SvgImageSize = new Size(20, 20);
+                    item.Click += (sender, e) => Navigate(page.Title);
+                    menuItems[page.Title] = item;
+                    menu.Elements.Add(item);
+                }
+            }
+
+            sidebar.Controls.Add(menu);
+            sidebar.Controls.Add(CreateBrand());
         }
 
         private PanelControl CreateBrand()
         {
-            PanelControl brand = new()
-            {
-                Dock = DockStyle.Fill,
-                BorderStyle = BorderStyles.NoBorder
-            };
-            brand.Appearance.BackColor = UiTheme.Navy950;
-            brand.Appearance.Options.UseBackColor = true;
+            PanelControl brand = CreatePanel(DockStyle.Top);
+            brand.Height = 74;
 
-            PanelControl brandMark = new()
+            SvgImageBox logo = new()
             {
-                Location = new Point(18, 22),
-                Size = new Size(42, 42),
-                BorderStyle = BorderStyles.NoBorder
+                Location = new Point(11, 17),
+                Size = new Size(38, 38),
+                SvgImage = AppIcons.Get(AppIcons.Drone),
+                SizeMode = SvgImageSizeMode.Squeeze
             };
-            brandMark.Appearance.BackColor = UiTheme.Blue600;
-            brandMark.Appearance.Options.UseBackColor = true;
 
-            LabelControl markIcon = new()
-            {
-                Text = "\uE7F4",
-                Dock = DockStyle.Fill,
-                AutoSizeMode = LabelAutoSizeMode.None
-            };
-            markIcon.Appearance.Font = new Font("Segoe MDL2 Assets", 19F, FontStyle.Regular);
-            markIcon.Appearance.ForeColor = UiTheme.White;
-            markIcon.Appearance.Options.UseFont = true;
-            markIcon.Appearance.Options.UseForeColor = true;
-            markIcon.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
-            markIcon.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
-            markIcon.Appearance.Options.UseTextOptions = true;
-            brandMark.Controls.Add(markIcon);
+            brandTitle.Text = "DRONE";
+            brandTitle.Location = new Point(60, 13);
+            UiTheme.ConfigureLabel(brandTitle, 15F, FontStyle.Bold, UiTheme.TextPrimaryDark);
+            brandSubtitle.Text = "MISSION CONTROL";
+            brandSubtitle.Location = new Point(61, 42);
+            UiTheme.ConfigureLabel(brandSubtitle, 7.5F, FontStyle.Bold, UiTheme.TextSecondaryDark);
 
-            LabelControl brandTitle = new()
-            {
-                Text = "DRONE",
-                Location = new Point(70, 21),
-                AutoSizeMode = LabelAutoSizeMode.None,
-                Size = new Size(150, 22)
-            };
-            UiTheme.ConfigureLabel(brandTitle, 14F, FontStyle.Bold, UiTheme.White);
-
-            LabelControl brandSubtitle = new()
-            {
-                Text = "MISSION CONTROL",
-                Location = new Point(70, 45),
-                AutoSizeMode = LabelAutoSizeMode.None,
-                Size = new Size(150, 18)
-            };
-            UiTheme.ConfigureLabel(brandSubtitle, 7.5F, FontStyle.Bold, UiTheme.Slate300);
-
-            brand.Controls.Add(brandMark);
+            brand.Controls.Add(logo);
             brand.Controls.Add(brandTitle);
             brand.Controls.Add(brandSubtitle);
             return brand;
         }
 
-        private void AddMenuButton(string title)
+        private void BuildHeader()
         {
-            SimpleButton button = new()
-            {
-                Text = $"  {menuIcons[title]}   {title}",
-                Size = new Size(212, 42),
-                Margin = new Padding(0, 0, 0, 6),
-                Cursor = Cursors.Hand,
-                ButtonStyle = BorderStyles.NoBorder
-            };
-            button.Appearance.Font = new Font("Segoe MDL2 Assets", 9.5F, FontStyle.Regular);
-            button.Appearance.BackColor = UiTheme.Navy950;
-            button.Appearance.ForeColor = UiTheme.Slate300;
-            button.Appearance.Options.UseFont = true;
-            button.Appearance.Options.UseBackColor = true;
-            button.Appearance.Options.UseForeColor = true;
-            button.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Near;
-            button.Appearance.Options.UseTextOptions = true;
-            button.Click += (sender, e) => ShowPage(title);
+            header.Height = 68;
+            pageTitle.Location = new Point(20, 8);
+            UiTheme.ConfigureLabel(pageTitle, 18F, FontStyle.Bold, UiTheme.TextPrimaryDark);
+            pageSubtitle.Location = new Point(22, 42);
+            UiTheme.ConfigureLabel(pageSubtitle, 9F, FontStyle.Regular, UiTheme.TextSecondaryDark);
 
-            menuButtons[title] = button;
-            navigationPanel.Controls.Add(button);
+            UiTheme.ConfigureInput(searchBox);
+            searchBox.Properties.NullValuePrompt = "Tüm kayıtlarda ara...";
+            searchBox.Properties.Buttons.Clear();
+            searchBox.Properties.Buttons.Add(new EditorButton(ButtonPredefines.Search));
+            searchBox.ButtonClick += (sender, e) => OpenSearch();
+            searchBox.KeyDown += (sender, e) =>
+            {
+                if (e.KeyCode != Keys.Enter)
+                    return;
+                e.Handled = e.SuppressKeyPress = true;
+                OpenSearch();
+            };
+            alertButton.Width = 140;
+
+            header.Controls.Add(pageTitle);
+            header.Controls.Add(pageSubtitle);
+            header.Controls.Add(searchBox);
+            header.Controls.Add(alertButton);
+            header.Resize += (sender, e) => ArrangeHeader();
+            ArrangeHeader();
         }
+
+        private void ArrangeHeader()
+        {
+            alertButton.Location = new Point(header.Width - alertButton.Width - 16, 16);
+            searchBox.Location = new Point(alertButton.Left - searchBox.Width - 12, alertButton.Top + (alertButton.Height - searchBox.Height) / 2);
+        }
+
+        private void OpenSearch()
+        {
+            searchText = searchBox.Text.Trim();
+            Navigate(SearchTitle);
+        }
+
+        private void Navigate(string title) => Navigate(title, null);
+
+        // Sayfa, tıklama olayı bittikten sonra değiştirilir; tıklanan düğme
+        // kapanan sayfaya ait olabilir.
+        private void Navigate(string title, int? recordId) => BeginInvoke(() =>
+        {
+            ShowPage(title);
+            if (recordId.HasValue && content.Controls.Count > 0 && content.Controls[0] is IRecordPage page)
+                page.SelectRecord(recordId.Value);
+        });
 
         private void ShowPage(string title)
         {
+            bool animate = Visible && !transitions.IsTransition;
             try
             {
-                Control view = pages[title]();
+                PageInfo page = pages.First(p => p.Title == title);
+                Control view = page.Create();
+                if (animate)
+                    transitions.StartTransition(content);
                 ClearContent();
                 UiTheme.ApplyTheme(view, darkMode);
 
@@ -266,56 +359,193 @@ namespace DroneMissionManager
                 content.Controls.Add(view);
                 view.Show();
 
-                pageTitle.Text = title;
-                pageSubtitle.Text = pageDescriptions[title];
-
-                foreach (var (name, button) in menuButtons)
-                {
-                    bool active = name == title;
-                    button.Appearance.BackColor = active ? UiTheme.Blue600 : UiTheme.Navy950;
-                    button.Appearance.ForeColor = active ? UiTheme.White : UiTheme.Slate300;
-                    button.Appearance.Options.UseBackColor = true;
-                    button.Appearance.Options.UseForeColor = true;
-                }
+                currentPage = page;
+                pageTitle.Text = page.Title;
+                pageSubtitle.Text = page.Description;
+                ShowCommands(view as ICommandPage);
             }
             catch (Exception exception)
             {
                 UiKit.ShowError(exception);
             }
+            finally
+            {
+                if (animate)
+                    transitions.EndTransition();
+                // Sayfa açılamazsa menü açık kalan sayfayı göstermeye devam eder.
+                if (menuItems.TryGetValue(pageTitle.Text, out AccordionControlElement? item))
+                    menu.SelectedElement = item;
+            }
         }
 
-        private void ToggleTheme()
+        // Açık sayfanın komutları komut çubuğuna yerleştirilir.
+        private void ShowCommands(ICommandPage? page)
         {
-            darkMode = !darkMode;
-            UserLookAndFeel.Default.SetSkinStyle("WXI", darkMode ? "Darkness" : "Default");
-            UiTheme.SetDarkMode(darkMode);
+            if (activeCommands != null)
+                activeCommands.CommandStateChanged -= OnCommandStateChanged;
+            activeCommands = page;
+
+            ribbon.BeginInit();
+            foreach (BarButtonItem item in commandItems.Values)
+            {
+                ribbon.Items.Remove(item);
+                item.Dispose();
+            }
+            commandItems.Clear();
+            commandPage.Groups.Clear();
+
+            foreach (var group in (page?.Commands ?? []).GroupBy(command => command.Group))
+            {
+                RibbonPageGroup ribbonGroup = CreateGroup(group.Key);
+                commandPage.Groups.Add(ribbonGroup);
+
+                foreach (PageCommand command in group)
+                {
+                    BarButtonItem item = new()
+                    {
+                        Caption = command.Caption,
+                        PaintStyle = BarItemPaintStyle.CaptionGlyph,
+                        SuperTip = CreateTip(command.Caption, command.Hint)
+                    };
+                    item.ImageOptions.SvgImage = AppIcons.Get(command.Icon);
+                    item.ItemClick += (sender, e) => command.Execute();
+                    commandItems[command] = item;
+                    ribbon.Items.Add(item);
+                    ribbonGroup.ItemLinks.Add(item);
+                }
+            }
+
+            commandPage.Groups.Add(viewGroup);
+            ribbon.EndInit();
+
+            if (page != null)
+                page.CommandStateChanged += OnCommandStateChanged;
+            UpdateCommandStates();
+        }
+
+        private void OnCommandStateChanged(object? sender, EventArgs e) => UpdateCommandStates();
+
+        private void UpdateCommandStates()
+        {
+            foreach (var (command, item) in commandItems)
+                item.Enabled = command.CanExecute();
+        }
+
+        private void ToggleTheme() => SetTheme(!darkMode);
+
+        private void SetTheme(bool dark)
+        {
+            darkMode = dark;
+            AppSkin.Apply(dark);
+            UserPreferences.SaveDarkMode(dark);
             ApplyShellTheme();
-            themeButton.Text = darkMode ? "Açık Mod" : "Koyu Mod";
-            UiTheme.ApplyTheme(content, darkMode);
+            UiTheme.ApplyTheme(content, dark);
         }
 
         private void ApplyShellTheme()
         {
-            BackColor = UiTheme.Workspace;
-            sidebar.Appearance.BackColor = UiTheme.Navy950;
-            sidebar.Appearance.Options.UseBackColor = true;
-            content.Appearance.BackColor = UiTheme.Workspace;
-            content.Appearance.Options.UseBackColor = true;
-            header.Appearance.BackColor = UiTheme.Navy800;
-            header.Appearance.Options.UseBackColor = true;
+            foreach (PanelControl panel in new[] { sidebar, header })
+                SetBackColor(panel, UiTheme.Navy800);
+            foreach (PanelControl brand in sidebar.Controls.OfType<PanelControl>())
+                SetBackColor(brand, UiTheme.Navy800);
+            SetBackColor(content, UiTheme.Workspace);
+
             pageTitle.Appearance.ForeColor = UiTheme.TextPrimaryDark;
             pageSubtitle.Appearance.ForeColor = UiTheme.TextSecondaryDark;
-            sessionLabel.Appearance.ForeColor = UiTheme.Blue600;
-            themeButton.Appearance.BackColor = UiTheme.Navy900;
-            themeButton.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+            brandTitle.Appearance.ForeColor = UiTheme.TextPrimaryDark;
+            brandSubtitle.Appearance.ForeColor = UiTheme.TextSecondaryDark;
+            UiTheme.ConfigureInput(searchBox);
+            UiTheme.ConfigureButton(alertButton);
+            UiTheme.ApplyTheme(alertPanel, darkMode);
+            connectionBar.ApplyTheme(darkMode);
+            themeItem.Caption = darkMode ? "Açık Tema" : "Koyu Tema";
+        }
 
-            foreach (var (name, button) in menuButtons)
+        private void ToggleSidebar() =>
+            menu.OptionsMinimizing.State = menu.OptionsMinimizing.State == AccordionControlState.Normal
+                ? AccordionControlState.Minimized
+                : AccordionControlState.Normal;
+
+        private void ArrangeSidebar()
+        {
+            bool compact = menu.OptionsMinimizing.State == AccordionControlState.Minimized;
+            sidebar.Width = compact ? CompactSidebarWidth : SidebarWidth;
+            brandTitle.Visible = brandSubtitle.Visible = !compact;
+        }
+
+        private void ShowHelp()
+        {
+            if (currentPage != null)
+                UiKit.ShowInfo(currentPage.Help, currentPage.Title);
+        }
+
+        private void ShowToast(string message) =>
+            toasts.Show(this, new AlertInfo("Drone Mission Control", message, AppIcons.Get(AppIcons.Healthy)));
+
+        private void ToggleAlerts()
+        {
+            alertPanel.Visible = !alertPanel.Visible;
+            ArrangeAlerts();
+            if (alertPanel.Visible)
+                RefreshAlerts();
+        }
+
+        private void ArrangeAlerts() => alertPanel.Bounds = new Rectangle(
+            content.Right - alertPanel.Width - 8, content.Top + 8, alertPanel.Width, content.Height - 16);
+
+        private void OpenAlert(string title, int? recordId)
+        {
+            alertPanel.Visible = false;     // açılan kaydın ayrıntılarını örtmesin
+            Navigate(title, recordId);
+        }
+
+        // Bildirimler kayıtlardan hesaplanır; sorun çözülmeden listeden çıkmaz.
+        private async void RefreshAlerts()
+        {
+            try
             {
-                bool active = pageTitle.Text == name;
-                button.Appearance.BackColor = active ? UiTheme.Blue600 : UiTheme.Navy950;
-                button.Appearance.ForeColor = active ? UiTheme.White : UiTheme.Slate300;
+                List<OperationalAlert> alerts = await Task.Run(() =>
+                    OperationalAlerts.Find(new SnapshotService().Load(), DateTime.Now));
+                if (IsDisposed)
+                    return;
+                alertPanel.ShowAlerts(alerts);
+                alertButton.Text = alerts.Count == 0 ? "Bildirimler" : $"Bildirimler ({alerts.Count})";
+                UiTheme.ConfigureButton(alertButton,
+                    alerts.Any(alert => alert.Level == AlertLevel.Critical) ? "danger" : "secondary");
+            }
+            catch (Exception exception)
+            {
+                if (!IsDisposed)
+                    alertPanel.ShowUnavailable(ErrorMessages.From(exception));
             }
         }
+
+        // Durum çubuğu, Ayarlar sayfasıyla aynı denetim sınıflarını kullanır.
+        private async Task RefreshHealthAsync()
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            HealthResult[] results = await Task.WhenAll(
+                new DatabaseHealthCheck().CheckAsync(timeout.Token),
+                new OllamaModelCheck().CheckAsync(timeout.Token));
+
+            if (IsDisposed)
+                return;
+
+            ShowHealth(databaseStatus, "PostgreSQL", results[0]);
+            ShowHealth(assistantStatus, "Yapay zekâ", results[1]);
+            connectionBar.Update(results[0]);
+            RefreshAlerts();
+        }
+
+        private static void ShowHealth(BarStaticItem item, string name, HealthResult result)
+        {
+            item.Caption = $"{name}: {result.Status}";
+            item.Hint = result.Message;
+            item.ImageOptions.SvgImage = AppIcons.Get(result.IsHealthy ? AppIcons.Healthy : AppIcons.Clear);
+            item.ImageOptions.SvgImageSize = new Size(16, 16);
+        }
+
+        private void UpdateClock() => clock.Caption = DateTime.Now.ToString("dd MMMM yyyy  HH:mm");
 
         private void ClearContent()
         {
@@ -327,23 +557,25 @@ namespace DroneMissionManager
             }
         }
 
-        private static TableLayoutPanel CreateLayout() => new()
-        {
-            Dock = DockStyle.Fill,
-            Margin = Padding.Empty,
-            Padding = Padding.Empty
-        };
+        private static RibbonPageGroup CreateGroup(string text) =>
+            new(text) { CaptionButtonVisible = DefaultBoolean.False };
 
-        private static PanelControl CreatePanel(Color color)
+        private static SuperToolTip CreateTip(string title, string text)
         {
-            PanelControl panel = new()
-            {
-                Dock = DockStyle.Fill,
-                BorderStyle = BorderStyles.NoBorder
-            };
+            SuperToolTip tip = new();
+            tip.Items.AddTitle(title);
+            if (text.Length > 0)
+                tip.Items.Add(text);
+            return tip;
+        }
+
+        private static PanelControl CreatePanel(DockStyle dock) =>
+            new() { Dock = dock, BorderStyle = BorderStyles.NoBorder };
+
+        private static void SetBackColor(PanelControl panel, Color color)
+        {
             panel.Appearance.BackColor = color;
             panel.Appearance.Options.UseBackColor = true;
-            return panel;
         }
 
         private void Form1_Load(object? sender, EventArgs e)

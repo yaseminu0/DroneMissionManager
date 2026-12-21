@@ -1,12 +1,13 @@
 using DevExpress.XtraEditors;
 using DevExpress.XtraGrid;
-using DevExpress.XtraGrid.Views.Grid;
 using DroneMissionManager.Forms;
+using DroneMissionManager.Services;
 using DroneMissionManager.Services.Health;
 
 namespace DroneMissionManager.Pages
 {
-    public sealed class SettingsPage : PageBase
+    // Tema seçimi, sistem bileşenlerinin durumu ve bağlantı bilgisi.
+    public sealed class SettingsPage : XtraUserControl, ICommandPage, IThemeAware
     {
         private readonly List<IHealthCheck> checks = new()
         {
@@ -15,88 +16,89 @@ namespace DroneMissionManager.Pages
             new OllamaModelCheck()
         };
 
-        private readonly GridControl grid = new() { Dock = DockStyle.Fill };
-        private readonly SimpleButton refreshButton = new()
+        private readonly GridControl grid;
+        private readonly SimpleButton darkButton;
+        private readonly SimpleButton lightButton;
+        private readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
+        private bool busy;
+
+        public SettingsPage(Action<bool> setTheme)
         {
-            Text = "Durumu Yenile",
-            Height = 38,
-            Width = 180,
-            ButtonStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple
-        };
+            Dock = DockStyle.Fill;
+            Padding = new Padding(11, 5, 11, 7);
 
-        public SettingsPage()
-        {
-            BackColor = UiTheme.Navy900;
-            Padding = new Padding(18, 12, 18, 16);
-            AutoScroll = false;
-
-            GridView view = new(grid);
-            grid.MainView = view;
-            grid.BackColor = UiTheme.SurfaceDarkElevated;
-            view.OptionsBehavior.Editable = false;
-            view.OptionsView.ShowGroupPanel = false;
-            UiTheme.ConfigureGrid(view);
-            view.Columns.AddVisible(nameof(HealthResult.Component), "Bileşen");
-            view.Columns.AddVisible(nameof(HealthResult.Status), "Durum");
-            view.Columns.AddVisible(nameof(HealthResult.Message), "Açıklama");
-            view.RowHeight = 48;
-            view.ColumnPanelRowHeight = 44;
-
-            PanelControl card = new()
+            Commands = new List<PageCommand>
             {
-                Dock = DockStyle.Fill,
-                BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple,
-                Padding = new Padding(12)
+                new("Sistem", "Durumu Yenile", AppIcons.Refresh, async () => await RefreshStatusAsync())
+                {
+                    Hint = "Veritabanı ve yapay zekâ bileşenlerini yeniden denetler.",
+                    CanExecute = () => !busy
+                }
             };
-            card.Appearance.BackColor = UiTheme.SurfaceDarkElevated;
-            card.Appearance.BorderColor = UiTheme.BorderDark;
-            card.Appearance.Options.UseBackColor = true;
-            card.Appearance.Options.UseBorderColor = true;
-            card.Controls.Add(grid);
 
-            PanelControl toolbar = new()
+            darkButton = UiKit.CreateButton("Koyu Tema", () => setTheme(true));
+            lightButton = UiKit.CreateButton("Açık Tema", () => setTheme(false));
+
+            (grid, var view) = UiKit.CreateGrid(new[]
             {
-                Dock = DockStyle.Top,
-                Height = 86,
-                BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder
-            };
-            toolbar.Appearance.BackColor = UiTheme.Navy900;
-            toolbar.Appearance.Options.UseBackColor = true;
+                new ColumnSpec(nameof(HealthResult.Component), "Bileşen"),
+                new ColumnSpec(nameof(HealthResult.Status), "Durum"),
+                new ColumnSpec(nameof(HealthResult.Message), "Açıklama")
+            }, searchable: false);
+            view.RowHeight = 46;
+            view.Columns[nameof(HealthResult.Status)].Width = 60;
 
-            LabelControl title = new()
-            {
-                Text = "Sistem Durumu",
-                Location = new Point(4, 8),
-                AutoSizeMode = LabelAutoSizeMode.None,
-                Size = new Size(280, 28)
-            };
-            UiTheme.ConfigureLabel(title, 16F, FontStyle.Bold, UiTheme.TextPrimaryDark);
+            HtmlView database = new();
+            database.Show(() => "<div class='page'><div>" +
+                Html.Field("Veritabanı", "PostgreSQL") +
+                Html.Field("Bağlantı kaynağı", "DRONE_DB_CONNECTION ortam değişkeni") +
+                Html.Field("Parola", "Uygulama dosyalarında saklanmaz") + "</div></div>");
 
-            refreshButton.Location = new Point(4, 42);
-            refreshButton.Height = 38;
-            refreshButton.AutoSize = false;
-            refreshButton.Appearance.BackColor = UiTheme.Blue600;
-            refreshButton.Appearance.ForeColor = UiTheme.TextPrimaryDark;
-            refreshButton.Appearance.BorderColor = UiTheme.Blue600;
-            refreshButton.Appearance.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            refreshButton.Appearance.Options.UseBackColor = true;
-            refreshButton.Appearance.Options.UseForeColor = true;
-            refreshButton.Appearance.Options.UseBorderColor = true;
-            refreshButton.Appearance.Options.UseFont = true;
-            toolbar.Controls.Add(title);
-            toolbar.Controls.Add(refreshButton);
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, UiKit.Scale(184)));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.Controls.Add(CreateThemeCard(), 0, 0);
+            layout.Controls.Add(new CardPanel("Bağlantı Bilgisi", database) { Margin = new Padding(5) }, 1, 0);
+            CardPanel status = new("Sistem Durumu", grid) { Margin = new Padding(5) };
+            layout.Controls.Add(status, 0, 1);
+            layout.SetColumnSpan(status, 2);
+            Controls.Add(layout);
 
-            Controls.Add(card);
-            Controls.Add(toolbar);
-
-            refreshButton.Click += async (sender, e) => await RefreshStatusAsync();
+            ApplyTheme(UiTheme.IsDark);
             Load += async (sender, e) => await RefreshStatusAsync();
+        }
+
+        public IReadOnlyList<PageCommand> Commands { get; }
+        public event EventHandler? CommandStateChanged;
+
+        void IThemeAware.ApplyTheme(bool dark) => ApplyTheme(dark);
+
+        private void ApplyTheme(bool dark)
+        {
+            BackColor = layout.BackColor = UiTheme.Workspace;
+            UiTheme.ConfigureButton(darkButton, dark ? "primary" : "secondary");
+            UiTheme.ConfigureButton(lightButton, dark ? "secondary" : "primary");
+        }
+
+        private CardPanel CreateThemeCard()
+        {
+            TableLayoutPanel buttons = new() { ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            foreach (SimpleButton button in new[] { darkButton, lightButton })
+            {
+                button.Dock = DockStyle.Top;
+                button.Height = 56;
+                button.Margin = new Padding(3, 12, 3, 0);
+                buttons.Controls.Add(button);
+            }
+            return new CardPanel("Görünüm", buttons) { Margin = new Padding(5), Note = "Bu bilgisayarda hatırlanır" };
         }
 
         private async Task RefreshStatusAsync()
         {
-            refreshButton.Enabled = false;
-
+            SetBusy(true);
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
             HealthResult[] results = await Task.WhenAll(
                 checks.Select(check => check.CheckAsync(timeout.Token)));
@@ -106,7 +108,13 @@ namespace DroneMissionManager.Pages
                 return;
 
             grid.DataSource = results.ToList();
-            refreshButton.Enabled = true;
+            SetBusy(false);
+        }
+
+        private void SetBusy(bool value)
+        {
+            busy = value;
+            CommandStateChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 }

@@ -30,6 +30,11 @@ public sealed record FlightRow(
     int Id, string Drone, string Mission, DateTime Takeoff, DateTime? Landing,
     double Minutes, string Notes) : IRow
 {
+    public const string Landed = "İniş yaptı";
+    public const string InAir = "İniş bekliyor";
+
+    public string State => Landing == null ? InAir : Landed;
+
     public static FlightRow From(Flight f) => new(
         f.Id, f.Drone?.DisplayName ?? "-", f.Mission?.Name ?? "Göreve atanmamış",
         f.TakeoffTime.ToLocalTime(), f.LandingTime?.ToLocalTime(),

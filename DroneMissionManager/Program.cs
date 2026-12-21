@@ -22,7 +22,13 @@ namespace DroneMissionManager
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (sender, e) => Forms.UiKit.ShowError(e.Exception);
 
-            Application.Run(new Form1());
+            // Tema pencereden önce hazırlanır; başlık çubuğu ilk açılışta doğru renktedir.
+            Forms.AppSkin.Apply(Forms.UserPreferences.LoadDarkMode());
+
+            Forms.SplashScreen.Show();
+            Form1 main = new();
+            main.Shown += (sender, e) => Forms.SplashScreen.Close(main);
+            Application.Run(main);
         }
     }
 }

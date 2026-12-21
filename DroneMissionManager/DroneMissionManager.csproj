@@ -19,7 +19,9 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
   </ItemGroup>
 
+  <!-- Yazı tipleri, simgeler ve harita uygulamanın içine gömülür. -->
   <ItemGroup>
+    <EmbeddedResource Include="Resources\**\*.ttf;Resources\**\*.svg;Resources\**\*.json" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
