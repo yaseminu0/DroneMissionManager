@@ -41,8 +41,7 @@ namespace DroneMissionManager
         private readonly PanelControl content = CreatePanel(DockStyle.Fill);
         private readonly LabelControl pageTitle = new();
         private readonly LabelControl pageSubtitle = new();
-        private readonly LabelControl brandTitle = new();
-        private readonly LabelControl brandSubtitle = new();
+        private readonly BrandMark brandMark = new() { Dock = DockStyle.Fill };
 
         private readonly ButtonEdit searchBox = new() { Width = 260 };
         private readonly SimpleButton alertButton;
@@ -53,9 +52,11 @@ namespace DroneMissionManager
         private readonly AlertControl toasts = new() { AutoFormDelay = 3500, FormMaxCount = 3, ShowPinButton = false };
         private readonly TransitionManager transitions = new();
 
-        private readonly BarStaticItem databaseStatus = new();
-        private readonly BarStaticItem assistantStatus = new();
-        private readonly BarStaticItem userStatus = new();
+        // Durum çubuğunda teknik ayrıntı yoktur; bağlantı ayrıntıları Sistem İzleme sayfasındadır.
+        private readonly BarStaticItem systemStatus = new();
+        private bool? serverHealthy;
+        private bool? assistantHealthy;
+        private int? droneCount;
         private readonly BarStaticItem clock = new() { Alignment = BarItemLinkAlignment.Right };
         private readonly System.Windows.Forms.Timer clockTimer = new() { Interval = 1000 };
         private readonly System.Windows.Forms.Timer healthTimer = new() { Interval = 60_000 };
@@ -74,7 +75,7 @@ namespace DroneMissionManager
             pages = new List<PageInfo>
             {
                 new("Operasyon", HomePage, "Operasyonel durumun genel görünümü", AppIcons.Dashboard,
-                    "Üstteki kartlara tıklayınca ilgili sayfa açılır. Haritada bir ile tıklayınca o ildeki görevler listelenir. Bütün değerler veritabanındaki kayıtlardan hesaplanır.",
+                    "Gösterge kartına tıklayınca alttaki ilgili bölüm süzülür veya vurgulanır; çift tıklayınca sayfası açılır. Harita sürüklenerek kaydırılır, fare tekerleğiyle imlecin olduğu yere yakınlaşılır; il seçimi Son Görevler tablosunu süzer. Sütun grafiğinde bir duruma tıklamak tabloyu o duruma göre süzer. Bütün değerler veritabanındaki kayıtlardan hesaplanır; görev noktaları il veya ilçe merkezidir, canlı GPS değildir.",
                     () => new DashboardPage(Navigate, (page, id) => Navigate(page, id), CreateRecord)),
                 new("Operasyon", "İHA Yönetimi", "İHA filosu, batarya ve durum yönetimi", AppIcons.Drone,
                     "Yeni Kayıt ile İHA ekleyin. Bir karta tek tıklama ayrıntıları gösterir, çift tıklama düzenleme penceresini açar. Kartlar ve Tablo düğmeleri görünümü değiştirir.",
@@ -225,16 +226,13 @@ namespace DroneMissionManager
         private void BuildStatusBar()
         {
             statusBar.Ribbon = ribbon;
-            foreach (BarStaticItem item in new[] { databaseStatus, assistantStatus, userStatus, clock })
+            foreach (BarStaticItem item in new[] { systemStatus, clock })
             {
                 item.PaintStyle = BarItemPaintStyle.CaptionGlyph;
                 ribbon.Items.Add(item);
                 statusBar.ItemLinks.Add(item);
             }
-            databaseStatus.Caption = "PostgreSQL: denetleniyor...";
-            assistantStatus.Caption = "Yapay zekâ: denetleniyor...";
-            if (UserSession.Current is Models.User user)
-                userStatus.Caption = $"Oturum: {user.Username} · {DisplayText.Translate(DisplayText.Roles, user.Role)}";
+            UpdateSystemStatus();
             UpdateClock();
         }
 
@@ -282,27 +280,10 @@ namespace DroneMissionManager
 
         private PanelControl CreateBrand()
         {
+            // Logo ve ad kendi çizilir: yazı alana sığacak şekilde ölçülür, kesilmez.
             PanelControl brand = CreatePanel(DockStyle.Top);
-            brand.Height = 74;
-
-            SvgImageBox logo = new()
-            {
-                Location = new Point(11, 17),
-                Size = new Size(38, 38),
-                SvgImage = AppIcons.Get(AppIcons.Drone),
-                SizeMode = SvgImageSizeMode.Squeeze
-            };
-
-            brandTitle.Text = "DRONE";
-            brandTitle.Location = new Point(60, 13);
-            UiTheme.ConfigureLabel(brandTitle, 15F, FontStyle.Bold, UiTheme.TextPrimaryDark);
-            brandSubtitle.Text = "MISSION MANAGER";
-            brandSubtitle.Location = new Point(61, 42);
-            UiTheme.ConfigureLabel(brandSubtitle, 7.5F, FontStyle.Bold, UiTheme.TextSecondaryDark);
-
-            brand.Controls.Add(logo);
-            brand.Controls.Add(brandTitle);
-            brand.Controls.Add(brandSubtitle);
+            brand.Height = UiKit.Scale(74);
+            brand.Controls.Add(brandMark);
             return brand;
         }
 
@@ -550,8 +531,7 @@ namespace DroneMissionManager
 
             pageTitle.Appearance.ForeColor = UiTheme.TextPrimaryDark;
             pageSubtitle.Appearance.ForeColor = UiTheme.TextSecondaryDark;
-            brandTitle.Appearance.ForeColor = UiTheme.TextPrimaryDark;
-            brandSubtitle.Appearance.ForeColor = UiTheme.TextSecondaryDark;
+            brandMark.Invalidate();
             UiTheme.ConfigureInput(searchBox);
             searchBox.Properties.Buttons[0].ImageOptions.SvgImage = AppIcons.Get(AppIcons.Search);
             searchBox.Properties.Buttons[0].ImageOptions.SvgImageSize = new Size(16, 16);
@@ -592,7 +572,7 @@ namespace DroneMissionManager
         {
             bool compact = menu.OptionsMinimizing.State == AccordionControlState.Minimized;
             sidebar.Width = compact ? CompactSidebarWidth : SidebarWidth;
-            brandTitle.Visible = brandSubtitle.Visible = !compact;
+            brandMark.Compact = compact;
         }
 
         private void ShowHelp()
@@ -626,10 +606,15 @@ namespace DroneMissionManager
         {
             try
             {
-                List<OperationalAlert> alerts = await Task.Run(() =>
-                    OperationalAlerts.Find(new SnapshotService().Load(), DateTime.Now));
+                (List<OperationalAlert> alerts, int drones) = await Task.Run(() =>
+                {
+                    DataSnapshot snapshot = new SnapshotService().Load();
+                    return (OperationalAlerts.Find(snapshot, DateTime.Now), snapshot.Drones.Count);
+                });
                 if (IsDisposed)
                     return;
+                droneCount = drones;
+                UpdateSystemStatus();
                 alertPanel.ShowAlerts(alerts);
                 alertCount = alerts.Count;
                 alertButton.ToolTip = alerts.Count == 0 ? "Bildirim yok" : $"{alerts.Count} bildirim";
@@ -653,19 +638,35 @@ namespace DroneMissionManager
             if (IsDisposed)
                 return;
 
-            ShowHealth(databaseStatus, "PostgreSQL", results[0]);
-            ShowHealth(assistantStatus, "Yapay zekâ", results[1]);
+            serverHealthy = results[0].IsHealthy;
+            assistantHealthy = results[1].IsHealthy;
+            UpdateSystemStatus();
             connectionBar.Update(results[0]);
             RefreshAlerts();
         }
 
-        private static void ShowHealth(BarStaticItem item, string name, HealthResult result)
+        // "Sistem Çevrimiçi · 2 İHA Kayıtlı · AI Asistan Aktif". İHA sayısı kayıtlı İHA'lardır;
+        // uygulama İHA'lara canlı bağlanmadığı için "bağlı" denmez.
+        private void UpdateSystemStatus()
         {
-            item.Caption = $"{name}: {result.Status}";
-            item.Hint = result.Message;
-            item.ImageOptions.SvgImage = AppIcons.Get(result.IsHealthy ? AppIcons.Healthy : AppIcons.Offline,
-                result.IsHealthy ? UiTheme.Green600 : UiTheme.Red600);
-            item.ImageOptions.SvgImageSize = new Size(16, 16);
+            if (serverHealthy == null)
+            {
+                systemStatus.Caption = "Sistem denetleniyor...";
+                systemStatus.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Waiting, UiTheme.TextSecondaryDark);
+            }
+            else
+            {
+                List<string> parts = new() { serverHealthy == true ? "Sistem Çevrimiçi" : "Sunucuya bağlanılamadı" };
+                if (serverHealthy == true && droneCount is int count)
+                    parts.Add($"{count} İHA Kayıtlı");
+                if (assistantHealthy != null)
+                    parts.Add(assistantHealthy == true ? "AI Asistan Aktif" : "AI Asistan Kapalı");
+                systemStatus.Caption = string.Join("  ·  ", parts);
+                systemStatus.ImageOptions.SvgImage = AppIcons.Get(serverHealthy == true ? AppIcons.Healthy : AppIcons.Offline,
+                    serverHealthy == true ? UiTheme.Green600 : UiTheme.Red600);
+            }
+            systemStatus.ImageOptions.SvgImageSize = new Size(16, 16);
+            systemStatus.Hint = "Bağlantı ayrıntıları Sistem İzleme sayfasındadır.";
         }
 
         private void UpdateClock() => clock.Caption = DateTime.Now.ToString("dd MMMM yyyy  HH:mm");
@@ -697,6 +698,59 @@ namespace DroneMissionManager
 
 namespace DroneMissionManager.Forms
 {
+    // Yan menünün üstündeki logo ve ad. Yazı alana göre ölçülür; dar menüde yalnızca logo kalır.
+    internal sealed class BrandMark : Control
+    {
+        private bool compact;
+
+        public BrandMark()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool Compact
+        {
+            get => compact;
+            set { compact = value; Invalidate(); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(UiTheme.Navy800);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int logo = UiKit.Scale(36);
+            int left = compact ? (Width - logo) / 2 : UiKit.Scale(12);
+            int top = (Height - logo) / 2;
+            using (Image image = DevExpress.Utils.Svg.SvgBitmap.Create(AppIcons.Get(AppIcons.Drone))
+                       .Render(new Size(logo, logo), null, DefaultBoolean.True, DefaultBoolean.False))
+                g.DrawImage(image, left, top, logo, logo);
+            if (compact)
+                return;
+
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            int textLeft = left + logo + UiKit.Scale(10), width = Width - textLeft - UiKit.Scale(8);
+            if (width < 20)
+                return;
+            // Yazı sığmazsa küçülür; hiçbir zaman kesilmez.
+            float titleSize = 15F, subtitleSize = 7.5F;
+            Font title = AppFonts.Heading(titleSize), subtitle = AppFonts.Body(subtitleSize, FontStyle.Bold);
+            while (titleSize > 9F && TextRenderer.MeasureText(g, "DRONE", title, Size.Empty, flags).Width > width)
+                title = AppFonts.Heading(titleSize -= 0.5F);
+            while (subtitleSize > 6F && TextRenderer.MeasureText(g, "MISSION MANAGER", subtitle, Size.Empty, flags).Width > width)
+                subtitle = AppFonts.Body(subtitleSize -= 0.5F, FontStyle.Bold);
+            Size titleText = TextRenderer.MeasureText(g, "DRONE", title, Size.Empty, flags);
+            Size subtitleText = TextRenderer.MeasureText(g, "MISSION MANAGER", subtitle, Size.Empty, flags);
+            int gap = UiKit.Scale(1);
+            int y = (Height - titleText.Height - subtitleText.Height - gap) / 2;
+            TextRenderer.DrawText(g, "DRONE", title, new Point(textLeft, y), UiTheme.TextPrimaryDark, flags);
+            TextRenderer.DrawText(g, "MISSION MANAGER", subtitle, new Point(textLeft + 1, y + titleText.Height + gap),
+                UiTheme.TextSecondaryDark, flags);
+        }
+    }
+
     // Başlıktaki kullanıcı rozeti: baş harfler, ad ve rol. Tıklayınca kullanıcı menüsü açılır.
     internal sealed class UserBadge : Control
     {

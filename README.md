@@ -65,7 +65,7 @@ Tanımlı değilse pencere bunu açıkça söyler ve kod göndermez; parola yön
 ## Özellikler
 
 - **Komut çubuğu:** her sayfanın komutları gruplanmış, Türkçe ipuçlu ince bir çubukta; dar pencerede yazılar kademeli gizlenir.
-- **Kontrol paneli:** eğilim çizgili gösterge kartları, hızlı işlemler (Yeni Görev, Yeni İHA, Asistana Sor), Elazığ operasyon haritası, görev durumu ve filo grafikleri, son kayıtlar.
+- **Kontrol paneli:** dört gösterge kartı (tıklayınca alttaki bölümü süzer/vurgular, çift tıklayınca sayfasını açar), Türkiye operasyon haritası (sürükleyerek kaydırma, imlece göre tekerlek yakınlaştırması, kümeleme, il süzgeci, tam ekran, görev ipucu kartı), tıklanabilir görev durumu grafiği, filo halka grafiği, son görevler/uçuşlar ve olay zaman tüneli; veriler dakikada bir yenilenir. Durum çubuğu teknik ayrıntı göstermez (ayrıntılar Sistem İzleme sayfasındadır).
 - **Harita:** il, ilçe, mahalle ve önemli yerler (Harput Kalesi, Keban Barajı, Hazar Gölü…). Görevde kalkış noktası girilirse
   kalkış → hedef arasında kesikli **planlanan rota** çizilir (düz çizgi, canlı GPS değildir). Devam eden görevler halkayla vurgulanır.
 - **İHA yönetimi:** durum filtreleri, batarya ve sorunsuz günlük halkalı kartlar (kayıtlardan hesaplanır), sağda sekmeli form.
