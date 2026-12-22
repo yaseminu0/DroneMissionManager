@@ -6,30 +6,31 @@ using DroneMissionManager.Services.Health;
 
 namespace DroneMissionManager.Forms;
 
-// Açılış ekranı: giriş ekranından önce gerçek denetimler yapılır.
+// Açılış ekranı: sade marka görünümü; arka planda gerçek denetimler yapılır.
 //   1) PostgreSQL bağlantısı  2) veritabanı şeması (eksik migration uygulanır)  3) Ollama modeli
-// Bir denetim başarısız olsa da uygulama açılır; giriş ekranı bağlantıyı yeniden dener.
+// Teknik ayrıntı gösterilmez; yalnızca kısa bir durum cümlesi yazar. Bir denetim başarısız olsa da
+// giriş ekranı açılır ve bağlantıyı kendisi yeniden dener.
 public sealed class StartupForm : Form
 {
-    private enum StepState { Waiting, Running, Done, Failed }
+    private static readonly Color Deep = Color.FromArgb(6, 13, 27);
+    private static readonly Color Cobalt = Color.FromArgb(26, 52, 90);
+    private static readonly Color Cyan = Color.FromArgb(34, 211, 238);
+    private static readonly Color Blue = Color.FromArgb(37, 99, 235);
+    private static readonly Color Ink = Color.FromArgb(244, 247, 251);
+    private static readonly Color Silver = Color.FromArgb(166, 196, 220);
+    private static readonly Color Slate = Color.FromArgb(148, 163, 184);
+    private static readonly Color Faint = Color.FromArgb(100, 118, 142);
 
-    private sealed class Step
-    {
-        public required string Title { get; init; }
-        public StepState State { get; set; }
-        public string Detail { get; set; } = "bekliyor";
-    }
-
-    private readonly Step[] steps =
-    {
-        new() { Title = "Veritabanı bağlantısı · PostgreSQL" },
-        new() { Title = "Veritabanı şeması ve hesaplar" },
-        new() { Title = "Yapay zekâ servisi · Ollama" }
-    };
-    private readonly System.Windows.Forms.Timer spinner = new() { Interval = 40 };
-    private readonly Bitmap? drone;
-    private float angle;
-    private float progress;
+    private readonly System.Windows.Forms.Timer frame = new() { Interval = 16 };
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly Bitmap? emblem;
+    private Bitmap? backdrop;
+    private float target;        // denetimlerin gerçek ilerlemesi
+    private float shown;         // ekrandaki çizgi; hedefe yumuşakça yaklaşır
+    private string status = "Sistem hazırlanıyor...";
+    private bool warning;
+    private int fade = 1;        // 1: beliriyor, 0: sabit, -1: kayboluyor
+    private TaskCompletionSource? faded;
 
     // İlk yönetici hesabı bu açılışta oluşturulduysa giriş ekranı bunu bildirir.
     public bool AdminCreated { get; private set; }
@@ -40,170 +41,285 @@ public sealed class StartupForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         Text = "DroneMissionManager";
-        Size = UiKit.Scale(720, 430);
+        Size = UiKit.Scale(800, 450);
         DoubleBuffered = true;
-        Icon = null;
+        Opacity = 0;
         try
         {
-            using MemoryStream stream = new(AppResources.Read("login-drone.png"));
-            drone = new Bitmap(Image.FromStream(stream));
+            using MemoryStream stream = new(AppResources.Read("drone-emblem.png"));
+            using Image source = Image.FromStream(stream);
+            // Amblem bir kez ölçeklenir; her karede yeniden ölçeklenmez.
+            int size = UiKit.Scale(150);
+            emblem = new Bitmap(size, size);
+            using Graphics g = Graphics.FromImage(emblem);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(source, new Rectangle(0, 0, size, size));
         }
         catch (Exception exception)
         {
             Debug.WriteLine(exception);
         }
-        spinner.Tick += (sender, e) => { angle = (angle + 12) % 360; Invalidate(); };
-        Shown += async (sender, e) => await RunAsync();
-        Resize += (sender, e) => Region = new Region(Drawing.RoundedRectangle(new Rectangle(0, 0, Width, Height), UiKit.Scale(16)));
+        frame.Tick += (sender, e) => Animate();
+        Shown += async (sender, e) =>
+        {
+            frame.Start();
+            await RunAsync();
+        };
+        Resize += (sender, e) =>
+        {
+            Region = new Region(Drawing.RoundedRectangle(new Rectangle(0, 0, Width, Height), UiKit.Scale(16)));
+            backdrop?.Dispose();
+            backdrop = null;
+        };
     }
 
     private async Task RunAsync()
     {
-        spinner.Start();
-        Stopwatch shown = Stopwatch.StartNew();
+        Stopwatch elapsed = Stopwatch.StartNew();
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(12));
 
-        // 1) Bağlantı ve 3) Ollama aynı anda denetlenir; şema adımı bağlantıyı bekler.
-        Task<HealthResult> ollama = Measure(steps[2], () => new OllamaModelCheck().CheckAsync(timeout.Token));
-        HealthResult database = await Measure(steps[0], () => new DatabaseHealthCheck().CheckAsync(timeout.Token));
-        progress = 0.34F;
+        // Bağlantı ve yapay zekâ aynı anda denetlenir; şema adımı bağlantıyı bekler.
+        Task<HealthResult> ai = new OllamaModelCheck().CheckAsync(timeout.Token);
+        target = 0.18F;
+        HealthResult database = await new DatabaseHealthCheck().CheckAsync(timeout.Token);
+        target = 0.45F;
 
         if (database.IsHealthy)
         {
-            steps[1].State = StepState.Running;
-            steps[1].Detail = "denetleniyor...";
-            Stopwatch watch = Stopwatch.StartNew();
             (bool created, Exception? failure) = await Task.Run(() =>
             {
                 try { return (new AuthenticationService().Prepare(), (Exception?)null); }
                 catch (Exception exception) { return (false, exception); }
             });
             AdminCreated = created;
-            steps[1].State = failure == null ? StepState.Done : StepState.Failed;
-            steps[1].Detail = failure == null
-                ? (created ? "tablolar hazır · ilk yönetici oluşturuldu" : "tablolar güncel") + $" · {watch.ElapsedMilliseconds} ms"
-                : ErrorMessages.From(failure);
+            if (failure != null)
+                Warn("Veriler hazırlanamadı; giriş ekranında yeniden denenecek.");
         }
         else
         {
-            steps[1].State = StepState.Failed;
-            steps[1].Detail = "bağlantı olmadığı için atlandı";
+            Warn("Sunucuya bağlanılamadı; giriş ekranında yeniden denenecek.");
         }
-        progress = 0.67F;
-        await ollama;
-        progress = 1F;
-        Invalidate();
+        target = 0.8F;
+        await ai;   // sonucu Sistem İzleme sayfasında ayrıntılı görünür
+        target = 1F;
+        if (!warning)
+            status = "Hazır";
 
-        // Marka kısa süre görünsün; denetimler zaten uzun sürdüyse beklenmez.
-        int rest = 900 - (int)shown.ElapsedMilliseconds;
-        await Task.Delay(Math.Max(350, rest));
-        spinner.Stop();
+        // Marka kısa süre görünsün; çizgi sonuna ulaşsın, sonra ekran kaybolarak girişe geçsin.
+        int rest = (warning ? 1700 : 1300) - (int)elapsed.ElapsedMilliseconds;
+        await Task.Delay(Math.Max(420, rest));
+        await FadeOutAsync();
+        frame.Stop();
         DialogResult = DialogResult.OK;
         Close();
     }
 
-    private async Task<HealthResult> Measure(Step step, Func<Task<HealthResult>> check)
+    private void Warn(string message)
     {
-        step.State = StepState.Running;
-        step.Detail = "denetleniyor...";
-        Stopwatch watch = Stopwatch.StartNew();
-        HealthResult result = await check();
-        step.State = result.IsHealthy ? StepState.Done : StepState.Failed;
-        step.Detail = result.IsHealthy ? $"{result.Message} · {watch.ElapsedMilliseconds} ms" : result.Message;
+        warning = true;
+        status = message;
+    }
+
+    private Task FadeOutAsync()
+    {
+        faded = new TaskCompletionSource();
+        fade = -1;
+        return faded.Task;
+    }
+
+    private void Animate()
+    {
+        if (fade == 1)
+        {
+            Opacity = Math.Min(1, Opacity + 0.07);
+            if (Opacity >= 1)
+                fade = 0;
+        }
+        else if (fade == -1)
+        {
+            Opacity = Math.Max(0, Opacity - 0.09);
+            if (Opacity <= 0)
+            {
+                fade = 0;
+                faded?.TrySetResult();
+            }
+        }
+        // Çizgi gerçek ilerlemeye yumuşakça yaklaşır; hiçbir zaman onu geçmez.
+        shown += (target - shown) * 0.06F;
         Invalidate();
-        return result;
+    }
+
+    // Zemin (katmanlı gradyan, yörünge yayları, eş yükselti çizgileri) bir kez çizilip saklanır.
+    private Bitmap Backdrop()
+    {
+        if (backdrop != null)
+            return backdrop;
+        int s(int value) => UiKit.Scale(value);
+        backdrop = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
+        using Graphics g = Graphics.FromImage(backdrop);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Rectangle all = new(0, 0, Width, Height);
+        g.Clear(Deep);
+        // Ortası açık kobalt, kenarları koyu lacivert
+        using (GraphicsPath path = new())
+        {
+            Rectangle light = new(-Width / 3, -Height / 2, Width * 5 / 3, Height * 2);
+            path.AddEllipse(light);
+            using PathGradientBrush brush = new(path)
+            {
+                CenterPoint = new PointF(Width / 2F, Height * 0.42F),
+                CenterColor = Cobalt,
+                SurroundColors = new[] { Deep },
+                Blend = new Blend { Factors = new[] { 0F, 0.45F, 0.85F, 1F }, Positions = new[] { 0F, 0.4F, 0.75F, 1F } }
+            };
+            g.FillRectangle(brush, all);
+        }
+        // Yörünge yayları: sağ üst ve sol alt köşelerde iç içe halkalar, üzerinde küçük işaretler
+        DrawOrbits(g, new Point(Width + s(30), -s(40)), s(110), 7, s(44), new[] { 2, 5 });
+        DrawOrbits(g, new Point(-s(60), Height + s(40)), s(120), 6, s(46), new[] { 3 });
+        // Eş yükselti çizgileri (dekoratif dalgalı kapalı eğriler)
+        using (Pen contour = new(Color.FromArgb(16, 150, 200, 240), 1F))
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                DrawContour(g, contour, new PointF(Width * 0.9F, Height * 0.16F), s(46 + i * 18), i);
+                DrawContour(g, contour, new PointF(Width * 0.08F, Height * 0.86F), s(40 + i * 17), i + 3);
+            }
+        }
+        using (Pen edge = new(Color.FromArgb(60, 120, 170, 220)))
+        using (GraphicsPath border = Drawing.RoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), s(16)))
+            g.DrawPath(edge, border);
+        return backdrop;
+    }
+
+    private static void DrawOrbits(Graphics g, Point center, int first, int count, int step, int[] marked)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            int r = first + i * step;
+            using Pen pen = new(Color.FromArgb(Math.Max(10, 34 - i * 3), 150, 195, 235), 1F);
+            g.DrawEllipse(pen, center.X - r, center.Y - r, r * 2, r * 2);
+            if (Array.IndexOf(marked, i) < 0)
+                continue;
+            // Halkanın üzerinde küçük bir iz noktası
+            double angle = (center.X > 0 ? 200 : 300 + i * 6) * Math.PI / 180;
+            float x = center.X + (float)(Math.Cos(angle) * r), y = center.Y + (float)(Math.Sin(angle) * r);
+            int dot = UiKit.Scale(5);
+            using SolidBrush brush = new(Color.FromArgb(120, 150, 195, 235));
+            g.FillEllipse(brush, x - dot / 2F, y - dot / 2F, dot, dot);
+        }
+    }
+
+    private static void DrawContour(Graphics g, Pen pen, PointF center, int radius, int seed)
+    {
+        PointF[] points = new PointF[18];
+        for (int i = 0; i < points.Length; i++)
+        {
+            double a = i * Math.PI * 2 / points.Length;
+            double wobble = 1 + 0.12 * Math.Sin(a * 3 + seed) + 0.07 * Math.Cos(a * 5 + seed * 2);
+            points[i] = new PointF(center.X + (float)(Math.Cos(a) * radius * 1.35 * wobble), center.Y + (float)(Math.Sin(a) * radius * wobble));
+        }
+        g.DrawClosedCurve(pen, points, 0.6F, FillMode.Alternate);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         int s(int value) => UiKit.Scale(value);
-        Rectangle all = ClientRectangle;
+        g.DrawImageUnscaled(Backdrop(), 0, 0);
 
-        // Lacivert zemin ve ince ızgara
-        using (LinearGradientBrush back = new(all, Color.FromArgb(9, 20, 38), Color.FromArgb(14, 38, 66), 35F))
-            g.FillRectangle(back, all);
-        using (Pen grid = new(Color.FromArgb(14, 120, 200, 255)))
+        float t = (float)clock.Elapsed.TotalSeconds;
+        float breath = 0.5F + 0.5F * MathF.Sin(t * 2.1F);   // nefes alan parıltı
+        int centerX = Width / 2, emblemY = (int)(Height * 0.36F);
+
+        // Amblemin arkasında yumuşak camgöbeği ışık
+        int glow = s(115) + (int)(s(16) * breath);
+        Rectangle halo = new(centerX - glow, emblemY - glow, glow * 2, glow * 2);
+        using (GraphicsPath light = new())
         {
-            for (int x = 0; x < Width; x += s(32)) g.DrawLine(grid, x, 0, x, Height);
-            for (int y = 0; y < Height; y += s(32)) g.DrawLine(grid, 0, y, Width, y);
+            light.AddEllipse(halo);
+            using PathGradientBrush brush = new(light)
+            {
+                CenterColor = Color.FromArgb(60 + (int)(50 * breath), Cyan),
+                SurroundColors = new[] { Color.FromArgb(0, Cyan) },
+                Blend = new Blend { Factors = new[] { 0F, 0.18F, 0.55F, 1F }, Positions = new[] { 0F, 0.4F, 0.75F, 1F } }
+            };
+            g.FillEllipse(brush, halo);
         }
-        if (drone != null)
-        {
-            int w = s(330), h = w * drone.Height / drone.Width;
-            g.DrawImage(drone, new Rectangle(Width - w - s(6), s(26), w, h));
-        }
-        using (Pen edge = new(Color.FromArgb(60, 90, 140, 200)))
-        using (GraphicsPath frame = Drawing.RoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), s(16)))
-            g.DrawPath(edge, frame);
+        if (emblem != null)
+            g.DrawImageUnscaled(emblem, centerX - emblem.Width / 2, emblemY - emblem.Height / 2);
 
         // Marka
-        Color white = Color.FromArgb(240, 246, 252), soft = Color.FromArgb(150, 172, 200), cyan = Color.FromArgb(34, 211, 238);
-        using (Image logo = DevExpress.Utils.Svg.SvgBitmap.Create(AppIcons.Get(AppIcons.Drone))
-                   .Render(new Size(s(40), s(40)), null, DevExpress.Utils.DefaultBoolean.True, DevExpress.Utils.DefaultBoolean.False))
-            g.DrawImage(logo, s(36), s(36), s(40), s(40));
-        TextRenderer.DrawText(g, "DroneMissionManager", AppFonts.Heading(20F), new Point(s(86), s(34)), white, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, "İHA Filo ve Görev Yönetimi · Komuta Merkezi", AppFonts.Body(9.5F), new Point(s(88), s(68)), soft, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, "SİSTEM BAŞLATILIYOR", AppFonts.Body(8F, FontStyle.Bold), new Point(s(38), s(140)), cyan, TextFormatFlags.NoPadding);
+        Font title = AppFonts.Heading(26F);
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        Size titleSize = TextRenderer.MeasureText(g, "DroneMissionManager", title, Size.Empty, flags);
+        int titleY = (int)(Height * 0.545F);
+        TextRenderer.DrawText(g, "DroneMissionManager", title, new Point(centerX - titleSize.Width / 2, titleY), Ink, flags);
+        DrawSpaced(g, "İHA FİLO VE OPERASYON MERKEZİ", AppFonts.Body(10F), Silver, centerX, titleY + titleSize.Height + s(8), s(2));
 
-        // Denetim listesi
-        int top = s(168);
-        foreach (Step step in steps)
+        // İnce, parlayan ilerleme çizgisi
+        int lineY = (int)(Height * 0.765F);
+        Rectangle track = new(centerX - s(160), lineY, s(320), Math.Max(2, s(2)));
+        using (SolidBrush rail = new(Color.FromArgb(38, 180, 210, 240)))
+            g.FillRectangle(rail, track);
+        Color accent = warning ? Color.FromArgb(251, 191, 36) : Cyan;
+        int filled = Math.Max(s(8), (int)(track.Width * Math.Clamp(shown, 0, 1)));
+        Rectangle bar = new(track.X, track.Y, filled, track.Height);
+        using (LinearGradientBrush fill = new(new Rectangle(track.X - 1, track.Y, track.Width + 2, track.Height),
+                   warning ? Color.FromArgb(217, 119, 6) : Blue, accent, 0F))
+            g.FillRectangle(fill, bar);
+        // Çizginin başında nabız gibi atan ışık
+        float pulse = 0.5F + 0.5F * MathF.Sin(t * 5F);
+        for (int i = 4; i >= 1; i--)
         {
-            Rectangle mark = new(s(38), top + s(2), s(18), s(18));
-            DrawMark(g, step.State, mark, cyan);
-            TextRenderer.DrawText(g, step.Title, AppFonts.Body(10F, FontStyle.Bold), new Point(s(68), top), white, TextFormatFlags.NoPadding);
-            Color detailColor = step.State == StepState.Failed ? Color.FromArgb(248, 140, 120) : soft;
-            TextRenderer.DrawText(g, step.Detail, AppFonts.Body(8.5F), new Rectangle(s(68), top + s(21), s(420), s(18)), detailColor,
-                TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
-            top += s(52);
+            float r = s(2) * i * (0.85F + 0.3F * pulse);
+            using SolidBrush head = new(Color.FromArgb(i == 1 ? 255 : (int)((24 + (4 - i) * 22) * (0.7F + 0.3F * pulse)), i == 1 ? Color.White : accent));
+            g.FillEllipse(head, bar.Right - r, track.Y + track.Height / 2F - r, r * 2, r * 2);
+        }
+        // Dolu kısım üzerinde kayan parıltı
+        float sweep = (t * 0.55F) % 1.5F - 0.25F;
+        if (sweep > 0 && sweep < 1)
+        {
+            Rectangle shine = new(track.X + (int)(filled * sweep) - s(36), track.Y, s(72), track.Height);
+            using LinearGradientBrush gloss = new(shine, Color.Transparent, Color.Transparent, 0F)
+            {
+                InterpolationColors = new ColorBlend
+                {
+                    Colors = new[] { Color.FromArgb(0, Color.White), Color.FromArgb(190, Color.White), Color.FromArgb(0, Color.White) },
+                    Positions = new[] { 0F, 0.5F, 1F }
+                }
+            };
+            g.SetClip(bar);
+            g.FillRectangle(gloss, shine);
+            g.ResetClip();
         }
 
-        // İlerleme çizgisi ve sürüm
-        Rectangle track = new(s(38), Height - s(46), Width - s(76), s(3));
-        using (SolidBrush rail = new(Color.FromArgb(40, 255, 255, 255)))
-            g.FillRectangle(rail, track);
-        if (progress > 0)
-            using (LinearGradientBrush fill = new(track, Color.FromArgb(37, 99, 235), cyan, 0F))
-                g.FillRectangle(fill, track.X, track.Y, (int)(track.Width * progress), track.Height);
-        TextRenderer.DrawText(g, $"Sürüm {Application.ProductVersion.Split('+')[0]} · .NET 10 · DevExpress 26.1",
-            AppFonts.Body(8F), new Point(s(38), Height - s(32)), soft, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, "Canlı telemetri bağlantısı yoktur; veriler kayıtlardan gelir.", AppFonts.Body(8F),
-            new Rectangle(0, Height - s(32), Width - s(38), s(18)), soft, TextFormatFlags.Right | TextFormatFlags.NoPadding);
+        // Kısa durum cümlesi
+        TextRenderer.DrawText(g, status, AppFonts.Body(9.5F), new Rectangle(0, lineY + s(16), Width, s(20)),
+            warning ? Color.FromArgb(252, 211, 77) : Slate, flags | TextFormatFlags.HorizontalCenter);
+
+        // Alt bilgi
+        string version = Application.ProductVersion.Split('+')[0];
+        DrawSpaced(g, $"COMMERCIAL UAV FLEET & MISSION CONTROL SYSTEM  ·  SÜRÜM {version}", AppFonts.Body(7.5F), Faint,
+            centerX, Height - s(34), s(1));
     }
 
-    private void DrawMark(Graphics g, StepState state, Rectangle box, Color cyan)
+    // Harf aralıklı küçük başlık (ortalanmış).
+    private static void DrawSpaced(Graphics g, string text, Font font, Color color, int centerX, int y, int spacing)
     {
-        switch (state)
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        int[] widths = text.Select(c => c == ' ' ? TextRenderer.MeasureText(g, "i", font, Size.Empty, flags).Width
+            : TextRenderer.MeasureText(g, c.ToString(), font, Size.Empty, flags).Width).ToArray();
+        int total = widths.Sum() + spacing * (text.Length - 1);
+        int x = centerX - total / 2;
+        for (int i = 0; i < text.Length; i++)
         {
-            case StepState.Running:
-                using (Pen ring = new(Color.FromArgb(60, cyan), 2.2F)) g.DrawEllipse(ring, box);
-                using (Pen arc = new(cyan, 2.2F) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    g.DrawArc(arc, box, angle, 100);
-                break;
-            case StepState.Done:
-            case StepState.Failed:
-                Color color = state == StepState.Done ? Color.FromArgb(34, 197, 94) : Color.FromArgb(239, 68, 68);
-                using (SolidBrush fill = new(color)) g.FillEllipse(fill, box);
-                using (Pen mark = new(Color.White, 2F) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                {
-                    if (state == StepState.Done)
-                        g.DrawLines(mark, new[] { new PointF(box.X + box.Width * 0.28F, box.Y + box.Height * 0.52F),
-                            new PointF(box.X + box.Width * 0.45F, box.Y + box.Height * 0.68F),
-                            new PointF(box.X + box.Width * 0.74F, box.Y + box.Height * 0.34F) });
-                    else
-                    {
-                        float a = box.Width * 0.32F;
-                        g.DrawLine(mark, box.X + a, box.Y + a, box.Right - a, box.Bottom - a);
-                        g.DrawLine(mark, box.Right - a, box.Y + a, box.X + a, box.Bottom - a);
-                    }
-                }
-                break;
-            default:
-                using (Pen idle = new(Color.FromArgb(70, 255, 255, 255), 1.6F)) g.DrawEllipse(idle, box);
-                break;
+            if (text[i] != ' ')
+                TextRenderer.DrawText(g, text[i].ToString(), font, new Point(x, y), color, flags);
+            x += widths[i] + spacing;
         }
     }
 
@@ -211,8 +327,9 @@ public sealed class StartupForm : Form
     {
         if (disposing)
         {
-            spinner.Dispose();
-            drone?.Dispose();
+            frame.Dispose();
+            emblem?.Dispose();
+            backdrop?.Dispose();
         }
         base.Dispose(disposing);
     }
