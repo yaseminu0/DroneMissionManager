@@ -32,18 +32,38 @@ Giriş **kullanıcı adı veya e-posta** ile yapılır. Hatalı parolada uygulam
 |---|---|
 | `admin` | `[REDACTED]` |
 
-Bu parolayla girildiğinde uygulama parolanın değiştirilmesini önerir (sağ üstteki kullanıcı menüsü → *Parolayı Değiştir*).
+Bu hesapla ilk girişte parola **değiştirilmeden devam edilemez** (zorunlu pencere; vazgeçilirse oturum kapanır).
+Yöneticinin oluşturduğu veya parolasını sıfırladığı her hesap için de aynı kural geçerlidir.
 
 | Rol | Kaydedebilir | Silebilir |
 |---|---|---|
 | Yönetici (Admin) | Her şey, *Kullanıcı Yönetimi* dahil | Her şey |
 | Operatör | Görev, uçuş, günlük | — |
-| Teknisyen | İHA, günlük | — |
+| Teknisyen | İHA, günlük, bakım kaydı | — |
 
-- Yetki hem ekranda (düğmeler kapalı, alanlar salt okunur) hem de veri katmanında (`RepositoryBase`) denetlenir.
-- Parolalar PBKDF2-SHA256 ve rastgele tuzla saklanır; düz metin hiçbir yerde tutulmaz.
-- 5 hatalı denemeden sonra giriş 30 saniye bekletilir.
+- Okuma, kaydetme ve silme yetkisi veri katmanında (`RepositoryBase` → `UserSession.Demand*`) denetlenir;
+  ekrandaki kapalı düğmeler yalnızca kolaylıktır. Kullanıcı Yönetimi ve Denetim Kaydı'nı yalnızca yönetici görür.
+- Hesap her işlemde (en çok 2 sn'de bir) veritabanından yeniden okunur: devre dışı bırakılan kullanıcının oturumu kapanır,
+  rolü değişen kullanıcının yetkileri hemen güncellenir.
+- Parolalar PBKDF2-SHA256 ve rastgele tuzla saklanır. Parola özeti oturumda, listelerde ve ekranda tutulmaz.
+- Tek parola kuralı (`PasswordPolicy`): en az 10 karakter, büyük/küçük harf, rakam, özel karakter.
+- Hesap başına 5 hatalı denemeden sonra 5 dakika kilit (veritabanında saklanır, yeniden başlatmayla sıfırlanmaz;
+  yönetici *Kilidi Aç* ile açabilir). Kayıtlı olmayan kullanıcı adları için sayaç yalnızca bellektedir.
 - Kullanıcılar silinmez, devre dışı bırakılır. Son etkin yönetici kapatılamaz.
+- Önemli işlemler (giriş, kayıt, silme, yetki reddi, parola değişikliği, içe aktarma) `AuditLog` tablosuna yazılır;
+  parola, kod veya parola özeti yazılmaz. Geliştirici hata günlüğü: `%LOCALAPPDATA%\DroneMissionManager\logs`.
+
+### Operasyon kuralları
+
+- **Görev akışı:** Planlandı → Onaylandı → Devam Ediyor → Tamamlandı; her aşamadan İptal. Başlamamış görev tamamlanamaz;
+  onay ve başlatma için İHA ve pilot gerekir.
+- **Uçuş:** aynı İHA veya pilot için çakışan uçuş, uçuşa uygun olmayan İHA, görevin İHA'sından farklı İHA ve görev
+  zaman aralığı dışında kalkış reddedilir. Süre kodda hesaplanır. Yeni uçuşta zorunlu uçuş öncesi kontrol maddeleri
+  işaretlenmeden kayıt yapılamaz; liste uçuşla saklanır.
+- **Bakım:** bakım kaydı (tür, teknisyen, sorun, yapılan iş, parçalar, sonraki bakım tarihi/saati, uçuşa elverişlilik).
+  Kayıt açılınca İHA *Bakımda* olur; tamamlanınca *Bakım Tamamlandı* olur ve **kendiliğinden Müsait'e dönmez**.
+- **Eşzamanlılık:** iki kullanıcı aynı kaydı değiştirirse ikinci kayıt reddedilir (PostgreSQL `xmin`).
+- Görevi veya günlüğü olan uçuş, uçuşu olan görev ve geçmişi olan İHA silinemez.
 
 ### Şifremi Unuttum (isteğe bağlı SMTP)
 
@@ -128,20 +148,37 @@ Ortam değişkenini tanımladıktan sonra Visual Studio'yu yeniden başlatın.
 
 ## Yapay Zekâ Asistanı
 
-Sayım, durum ve süre soruları modele sorulmaz; veritabanı kayıtlarından kodla hesaplanır
+Sayım, durum, uçuşa uygunluk, bakım ihtiyacı ve pilot süresi soruları modele sorulmaz; veritabanı kayıtlarından kodla hesaplanır
 (ör. "Kaç görev tamamlanmadı?" → durumu *Tamamlandı* olmayan görevlerin sayısı ve dökümü).
+Modele giden bağlam bütün kayıtlardan hesaplanmış özetleri içerir; kayıtlardaki serbest metin temizlenir ve
+"veri" olarak işaretlenir (istem enjeksiyonuna karşı). Model hiçbir kayıt yazamaz. İstek 120 sn'de zaman aşımına uğrar
+ve *İptal Et* ile durdurulabilir. Ollama adresi ve modeli *Ayarlar → Model Ayarları*'ndan değiştirilir (yalnızca localhost).
 Diğer sorularda kayıtların özeti yerel Qwen modeline gönderilir. Bu yanıtlar yorumdur ve doğrulanmalıdır;
 her yanıtın altında kaynağı yazar.
 
 ## Bilinen Sınırlamalar
 
-- Harita noktaları il/ilçe merkezleri, mahalle ve önemli yerlerdir; görev konumu metninde bunlardan biri geçmelidir.
-  Rota, kalkış ve hedef arasındaki düz çizgidir; gerçek uçuş izi veya canlı GPS değildir.
+- Görevde enlem/boylam girilmişse harita bu kesin noktayı kullanır; girilmemişse konum metnindeki il/ilçe/mahalle merkezi
+  gösterilir. Rota çizgisi planlanan kalkış → hedef doğrusudur. Yeşil iz, yalnızca uçuş günlüklerine kaydedilmiş/
+  içe aktarılmış koordinatlardır. Canlı GPS veya İHA bağlantısı **yoktur**.
+- Uçuş günlüklerinde irtifa, hız, batarya ve konum isteğe bağlıdır; CSV ile içe aktarılabilir (önce doğrulanır, tek işlemde kaydedilir).
+  Gerçek bir İHA telemetri dosyasıyla denenmedi.
 - Kalkış ve hedef, şemayı değiştirmemek için görevin `Location` alanında "Kalkış → Hedef" biçiminde saklanır.
 - Mahallelerin ilçeye atanması ilçe merkezine uzaklığa göre yapıldı (OSM'de ilçe bilgisi eksikti); sınırdaki birkaç mahalle yanlış ilçede görünebilir.
 - E-postayla parola sıfırlama yalnızca SMTP ortam değişkenleri tanımlıysa çalışır; gerçek bir sunucuyla bu bilgisayarda denenmedi.
 - DevExpress'in bazı yerleşik menü metinleri İngilizce görünebilir.
-- Bir uçuş silindiğinde ona bağlı günlükler de silinir (onay penceresinde uyarılır).
+- Bir uçuş, günlük kaydı varken silinemez (önce günlükler silinmelidir).
+- "Şifremi unuttum" penceresi, e-posta kayıtlı değilse bunu açıkça söyler (kullanıcı isteğiyle); bu, hesap varlığını belli eder.
+
+## Testler
+
+`DroneMissionManager.Tests` projesi kimlik doğrulama, yetki, görev akışı, uçuş, bakım, günlük/CSV ve yapay zekâ
+güvenliği kurallarını gerçek PostgreSQL üzerinde dener. Üretim veritabanına dokunmaz: `DRONE_TEST_DB_CONNECTION`
+ya da `DRONE_DB_CONNECTION`'daki sunucuda `dmm_tests` veritabanını silip yeniden oluşturur.
+
+```
+dotnet run --project DroneMissionManager.Tests
+```
 - Hazır cevaplar yalnızca belirli soru kalıplarını tanır; Qwen 3B modelinin yorumları kısa ve genel olabilir.
 
 ## Veri Kaynakları

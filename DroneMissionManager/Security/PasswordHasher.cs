@@ -11,7 +11,6 @@ public static class PasswordHasher
     private const int Iterations = 210_000;
     private const int SaltSize = 16;
     private const int KeySize = 32;
-    private const int MinimumLength = 8;
 
     public static string Hash(string password)
     {
@@ -26,18 +25,25 @@ public static class PasswordHasher
         if (parts.Length != 4 || parts[0] != Scheme || !int.TryParse(parts[1], out int iterations))
             return false;
 
-        byte[] expected = Convert.FromBase64String(parts[3]);
-        byte[] actual = Derive(password, Convert.FromBase64String(parts[2]), iterations);
+        byte[] expected, salt;
+        try
+        {
+            expected = Convert.FromBase64String(parts[3]);
+            salt = Convert.FromBase64String(parts[2]);
+        }
+        catch (FormatException)
+        {
+            return false;       // bozuk özet: giriş reddedilir, uygulama hata vermez
+        }
+        if (iterations < 1 || expected.Length != KeySize)
+            return false;
+        byte[] actual = Derive(password, salt, iterations);
         // Karşılaştırma süresi, kaç karakterin doğru olduğunu ele vermez.
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
-    public static void EnsureStrong(string password)
-    {
-        if (password.Length < MinimumLength || !password.Any(char.IsLetter) || !password.Any(char.IsDigit))
-            throw new InputValidationException(
-                $"Parola en az {MinimumLength} karakter olmalı, harf ve rakam içermelidir.");
-    }
+    // Tek parola kuralı PasswordPolicy'dedir; bu yöntem geriye dönük uyumluluk için oraya yönlendirir.
+    public static void EnsureStrong(string password) => PasswordPolicy.Ensure(password, password);
 
     private static byte[] Derive(string password, byte[] salt, int iterations) =>
         Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, KeySize);

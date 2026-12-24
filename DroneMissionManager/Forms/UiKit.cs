@@ -226,6 +226,9 @@ internal static class UiKit
     public static void ShowError(Exception exception)
     {
         System.Diagnostics.Debug.WriteLine(exception);
+        // Kullanıcı sade iletiyi görür; beklenmeyen hatanın ayrıntısı yalnızca yerel günlüğe yazılır.
+        if (exception is not DomainException)
+            AppLog.Error(exception, "Arayüz işlemi");
         SessionJournal.Error(ErrorMessages.From(exception));
         ShowDialog(
             "Hata",
@@ -240,6 +243,9 @@ internal static class UiKit
             message,
             MessageBoxButtons.OK,
             UiTheme.Blue600);
+
+    public static void ShowWarning(string message, string title = "Uyarı") =>
+        ShowDialog(title, message, MessageBoxButtons.OK, UiTheme.Amber600);
 
     public static bool Confirm(string message) =>
         ShowDialog(

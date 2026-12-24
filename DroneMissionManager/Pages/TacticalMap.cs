@@ -22,6 +22,9 @@ internal sealed class TacticalMap : MapControl, IThemeAware
     private readonly MapItemStorage water = new();
     private readonly MapItemStorage roads = new();
     private readonly MapItemStorage routes = new();
+    private readonly MapItemStorage tracks = new();
+    // Seçili görevin uçuş günlüklerinde kayıtlı koordinatlar (gerçek kayıt; yoksa boş).
+    private IReadOnlyList<(string Flight, List<GeoPoint> Points)> recorded = Array.Empty<(string, List<GeoPoint>)>();
     private readonly MapItemStorage labels = new();
     private readonly MapItemStorage markers = new();
     private readonly VectorItemsLayer detailLayer;
@@ -60,6 +63,7 @@ internal sealed class TacticalMap : MapControl, IThemeAware
         detailLayer = new VectorItemsLayer { Data = roads, EnableHighlighting = false };
         Layers.Add(detailLayer);
         Layers.Add(new VectorItemsLayer { Data = routes, EnableHighlighting = false });
+        Layers.Add(new VectorItemsLayer { Data = tracks, EnableHighlighting = false });
         Layers.Add(new VectorItemsLayer { Data = labels, EnableHighlighting = false });
         Layers.Add(new VectorItemsLayer { Data = markers, EnableHighlighting = false });
         hud.Items.Add(summary);
@@ -115,11 +119,36 @@ internal sealed class TacticalMap : MapControl, IThemeAware
     // Seçili görevin yeri vurgulanır; yer bölge dışındaysa Türkiye görünümüne geçilir.
     public void Highlight(Mission? mission)
     {
-        focusedPlace = mission == null ? null : ProvinceCatalog.Locate(mission.Location);
+        focusedPlace = mission == null ? null : ProvinceCatalog.Locate(mission);
         focusedProvince = focusedPlace?.Province;
         if (focusedPlace != null && ShowsRegion && !InRegion(focusedPlace))
             ShowRegion(false);
         ApplyTheme(UiTheme.IsDark);
+    }
+
+    // Uçuş günlüklerindeki koordinatlardan çizilen kayıtlı iz. Koordinat yoksa hiçbir şey çizilmez;
+    // canlı takip değildir, kayıtların sonradan gösterimidir.
+    public void ShowTracks(IReadOnlyList<(string Flight, List<GeoPoint> Points)> items)
+    {
+        recorded = items;
+        DrawTracks();
+    }
+
+    private void DrawTracks()
+    {
+        tracks.Items.Clear();
+        foreach ((string flight, List<GeoPoint> points) in recorded.Where(t => t.Points.Count > 0))
+        {
+            if (points.Count > 1)
+            {
+                MapPolyline line = new() { Stroke = UiTheme.Green600, StrokeWidth = 3, ToolTipPattern = $"{flight} · kayıtlı uçuş izi ({points.Count} nokta)" };
+                foreach (GeoPoint point in points)
+                    line.Points.Add(point);
+                tracks.Items.Add(line);
+            }
+            tracks.Items.Add(new MapDot { Location = points[0], Size = 9, Fill = UiTheme.Green600, Stroke = UiTheme.Workspace, StrokeWidth = 2, ToolTipPattern = $"{flight} · ilk kayıtlı konum" });
+            tracks.Items.Add(new MapDot { Location = points[^1], Size = 11, Fill = UiTheme.Workspace, Stroke = UiTheme.Green600, StrokeWidth = 3, ToolTipPattern = $"{flight} · son kayıtlı konum (anlık konum değildir)" });
+        }
     }
 
     public void Highlight(Province? province)
@@ -514,7 +543,7 @@ internal sealed class TacticalMap : MapControl, IThemeAware
 // Harita ve üstündeki düğmeler: yakınlaştır, uzaklaştır, Elazığ / Türkiye görünümü.
 internal sealed class MissionMap : Panel, IThemeAware
 {
-    public const string Explanation = "İl ve ilçe merkezleri · canlı GPS değildir";
+    public const string Explanation = "Koordinat girilmişse tam nokta, yoksa il/ilçe merkezi · yeşil çizgi: günlüklerdeki kayıtlı iz · canlı GPS değildir";
 
     private readonly TacticalMap map = new();
     private readonly FlowLayoutPanel tools = new()
@@ -542,6 +571,7 @@ internal sealed class MissionMap : Panel, IThemeAware
 
     public void ShowMissions(IReadOnlyCollection<Mission> items) => map.ShowMissions(items);
     public void Highlight(Mission? mission) { map.Highlight(mission); UpdateViewButton(); }
+    public void ShowTracks(IReadOnlyList<(string Flight, List<GeoPoint> Points)> items) => map.ShowTracks(items);
     public void Highlight(Province? province) => map.Highlight(province);
 
     private void ToggleView()

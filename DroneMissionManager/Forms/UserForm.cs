@@ -29,7 +29,7 @@ namespace DroneMissionManager.Forms
             email.Properties.NullValuePrompt = "ad@kurum.gov.tr";
             foreach (TextEdit edit in new[] { password, repeat })
                 edit.Properties.UseSystemPasswordChar = true;
-            password.Properties.NullValuePrompt = "En az 8 karakter, harf ve rakam";
+            password.Properties.NullValuePrompt = PasswordPolicy.ShortHint;
 
             AddField(Account, "Kullanıcı Adı", username);
             AddField(Account, "Ad Soyad", fullName);
@@ -39,7 +39,30 @@ namespace DroneMissionManager.Forms
             AddField(Security, "Yeni Parola (düzenlemede boş = değişmez)", password);
             AddField(Security, "Yeni Parola (tekrar)", repeat);
             Build();
+            AddCommand(new("Kayıt İşlemleri", "Kilidi Aç", AppIcons.Key, UnlockSelected)
+            {
+                Hint = "Çok fazla hatalı giriş nedeniyle kilitlenen hesabın kilidini kaldırır.",
+                CanExecute = () => Selected?.LockoutEnd > DateTime.UtcNow && CanEdit
+            });
         }
+
+        private void UnlockSelected()
+        {
+            if (Selected is not User user)
+                return;
+            try
+            {
+                users.Unlock(user.Id);
+                UiKit.Notify($"{user.FullName}: giriş kilidi kaldırıldı.");
+                Reload(user.Id);
+            }
+            catch (Exception exception)
+            {
+                UiKit.ShowError(exception);
+            }
+        }
+
+        protected override void OnSelected(User? user) => Notify();
 
         protected override AppArea Area => AppArea.Users;
         protected override string DeleteCaption => "Etkinliği Değiştir";
@@ -78,7 +101,11 @@ namespace DroneMissionManager.Forms
                 ("Rol", row.Role), ("E-posta", row.Email),
                 ("Kaydedebileceği", Areas(area => AccessPolicy.CanEdit(user.Role, area))),
                 ("Silebileceği", Areas(area => AccessPolicy.CanDelete(user.Role, area))),
+                ("Görebileceği", Areas(area => AccessPolicy.CanView(user.Role, area))),
                 ("Son giriş", row.LastLogin is DateTime last ? $"{last:dd.MM.yyyy HH:mm}" : "Henüz giriş yapmadı"),
+                ("Giriş kilidi", user.LockoutEnd is DateTime until && until > DateTime.UtcNow
+                    ? $"Kilitli · {until.ToLocalTime():HH:mm}'e kadar" : $"Yok ({user.FailedLoginCount} hatalı deneme)"),
+                ("Parola", user.MustChangePassword ? "İlk girişte değiştirmesi gerekiyor" : "Kullanıcı tarafından belirlendi"),
                 ("Oluşturulma", $"{user.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm}")
             });
         }
@@ -89,18 +116,19 @@ namespace DroneMissionManager.Forms
             AppArea.Missions => "Görev",
             AppArea.Flights => "Uçuş",
             AppArea.FlightLogs => "Günlük",
+            AppArea.Maintenance => "Bakım",
+            AppArea.Audit => "Denetim",
             _ => "Kullanıcı"
         };
 
         // Parola alanı boşsa düzenlemede kayıtlı parola korunur.
         protected override User ReadInputs()
         {
-            string hash = Selected?.PasswordHash ?? "";
+            // Boş özet = parola değişmedi; kayıtlı özet arayüze hiç gelmez, sunucuda korunur.
+            string hash = "";
             if (password.Text.Length > 0 || Selected == null)
             {
-                if (password.Text != repeat.Text)
-                    throw new InputValidationException("Parolalar birbirini tutmuyor.");
-                PasswordHasher.EnsureStrong(password.Text);
+                PasswordPolicy.Ensure(password.Text, repeat.Text);
                 hash = PasswordHasher.Hash(password.Text);
             }
             return new User

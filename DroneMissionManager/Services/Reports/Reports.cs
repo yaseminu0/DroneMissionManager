@@ -26,11 +26,19 @@ public abstract class Report
 
     public override string ToString() => Title;
 
-    public static List<Report> All() => new()
+    public static List<Report> All()
     {
-        new DroneInventoryReport(), new MissionStatusReport(), new FlightHistoryReport(),
-        new FlightDurationReport(), new FlightLogReport()
-    };
+        List<Report> reports = new()
+        {
+            new DroneInventoryReport(), new FleetReadinessReport(), new MissionStatusReport(), new FlightHistoryReport(),
+            new FlightDurationReport(), new PilotReport(), new FlightLogReport()
+        };
+        if (Security.UserSession.CanView(Security.AppArea.Maintenance))
+            reports.Add(new MaintenanceReport());
+        if (Security.UserSession.CanView(Security.AppArea.Audit))
+            reports.Add(new UserActivityReport());
+        return reports;
+    }
 }
 
 public sealed class DroneInventoryReport : Report
@@ -83,6 +91,93 @@ public sealed class FlightDurationReport : Report
         new("Uçuş yapan İHA", $"{data.Flights.Where(f => f.LandingTime.HasValue).Select(f => f.DroneId).Distinct().Count()}"),
         new("Toplam uçuş süresi", DisplayText.Duration(Statistics.TotalFlightMinutes(data)))
     };
+}
+
+// Her İHA'nın uçuşa uygunluğu, toplam uçuş saati ve bir sonraki bakım eşiği.
+public sealed record ReadinessRow(int Id, string Drone, string Status, string Readiness, string Reason, double Hours, string NextDue, double Battery) : IRow;
+
+public sealed class FleetReadinessReport : Report
+{
+    public override string Title => "Filo Hazırlık Raporu";
+    public override IReadOnlyList<ColumnSpec> ColumnSpecs => new ColumnSpec[]
+    {
+        new(nameof(ReadinessRow.Drone), "İHA"), new(nameof(ReadinessRow.Status), "Durum"),
+        new(nameof(ReadinessRow.Readiness), "Uçuşa Uygun"), new(nameof(ReadinessRow.Reason), "Gerekçe / Uyarı"),
+        new(nameof(ReadinessRow.Hours), "Uçuş Saati"), new(nameof(ReadinessRow.NextDue), "Sonraki Bakım"),
+        new(nameof(ReadinessRow.Battery), "Batarya (%)")
+    };
+
+    public override IList BuildRows(DataSnapshot data) => data.Drones.Select(d =>
+    {
+        Readiness r = data.ReadinessOf(d);
+        (DateTime? date, double? hours) = FleetRules.NextDue(d.Id, data.Maintenance);
+        string next = string.Join(" / ", new[] { date?.ToString("dd.MM.yyyy"), hours is double h ? $"{h:0.#} sa" : null }.Where(s => s != null));
+        return new ReadinessRow(d.Id, d.DisplayName, DisplayText.Translate(DisplayText.DroneStatuses, d.Status),
+            r.CanFly ? "Evet" : "Hayır", r.CanFly ? string.Join(" ", r.Warnings) : r.Reason,
+            Math.Round(data.FlightHours(d.Id), 1), next.Length > 0 ? next : "Belirlenmedi", d.BatteryLevel);
+    }).OrderBy(r => r.Readiness).ThenBy(r => r.Drone).ToList();
+
+    public override IReadOnlyList<ReportFact> BuildFacts(DataSnapshot data) => new List<ReportFact>
+    {
+        new("Uçuşa uygun", $"{data.Drones.Count(d => data.ReadinessOf(d).CanFly)}"),
+        new("Uçamaz", $"{data.Drones.Count(d => !data.ReadinessOf(d).CanFly)}"),
+        new("Toplam uçuş saati", DisplayText.Duration(Statistics.TotalFlightMinutes(data)))
+    };
+}
+
+public sealed class PilotReport : Report
+{
+    public override string Title => "Pilot Faaliyet Raporu";
+    public override IReadOnlyList<ColumnSpec> ColumnSpecs => Columns.Pilots;
+
+    // Pilot adları uçuş/görev kayıtlarındaki bağlantıdan gelir; kullanıcı yönetimi yetkisi gerekmez.
+    public override IList BuildRows(DataSnapshot data)
+    {
+        IEnumerable<CrewMember> pilots = data.Flights.Select(f => f.Pilot).Concat(data.Missions.Select(m => m.Pilot))
+            .OfType<Models.User>().GroupBy(u => u.Id).Select(g => g.First())
+            .Select(u => new CrewMember(u.Id, u.FullName, u.Username, u.Role, u.IsActive));
+        return CrewService.Statistics(pilots, data);
+    }
+
+    public override IReadOnlyList<ReportFact> BuildFacts(DataSnapshot data) => new List<ReportFact>
+    {
+        new("Pilotlu uçuş", $"{data.Flights.Count(f => f.PilotId != null)}"),
+        new("Pilotu girilmemiş eski uçuş", $"{data.Flights.Count(f => f.PilotId == null)}"),
+        new("Pilot sayısı", $"{data.Flights.Select(f => f.PilotId).Concat(data.Missions.Select(m => m.PilotId)).OfType<int>().Distinct().Count()}")
+    };
+}
+
+public sealed class MaintenanceReport : Report
+{
+    public override string Title => "Bakım Geçmişi Raporu";
+    public override IReadOnlyList<ColumnSpec> ColumnSpecs => Columns.Maintenance;
+    public override IList BuildRows(DataSnapshot data) =>
+        data.Maintenance.OrderByDescending(r => r.OpenedAt).Select(MaintenanceRow.From).ToList();
+    public override IReadOnlyList<ReportFact> BuildFacts(DataSnapshot data) =>
+        CountFacts(data.Maintenance.Select(r => r.Status), DisplayText.MaintenanceStatuses);
+}
+
+// Denetim kaydından kullanıcı faaliyetleri (yalnızca yönetici).
+public sealed class UserActivityReport : Report
+{
+    public override string Title => "Kullanıcı Faaliyet Raporu";
+    public override IReadOnlyList<ColumnSpec> ColumnSpecs => new ColumnSpec[]
+    {
+        new(nameof(AuditRow.At), "Zaman", true), new(nameof(AuditRow.User), "Kullanıcı"),
+        new(nameof(AuditRow.Action), "İşlem"), new(nameof(AuditRow.Entity), "Alan"),
+        new(nameof(AuditRow.Summary), "Açıklama"), new(nameof(AuditRow.Result), "Sonuç")
+    };
+    public override IList BuildRows(DataSnapshot data) => AuditService.Recent(2000).Select(AuditText.Row).ToList();
+    public override IReadOnlyList<ReportFact> BuildFacts(DataSnapshot data)
+    {
+        List<Models.AuditEntry> items = AuditService.Recent(2000);
+        return new List<ReportFact>
+        {
+            new("Kayıt", $"{items.Count}"),
+            new("Başarısız / reddedilen", $"{items.Count(a => !a.Succeeded)}"),
+            new("Kullanıcı", $"{items.Select(a => a.Username).Distinct().Count()}")
+        };
+    }
 }
 
 public sealed class FlightLogReport : Report

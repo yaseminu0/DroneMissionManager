@@ -349,7 +349,7 @@ namespace DroneMissionManager.Pages
             if (statusFilter != null)
                 query = query.Where(m => m.Status == statusFilter);
             if (provinceFilter != null)
-                query = query.Where(m => ProvinceCatalog.Locate(m.Location)?.Province.Name == provinceFilter.Name);
+                query = query.Where(m => ProvinceCatalog.Locate(m)?.Province.Name == provinceFilter.Name);
             List<Mission> rows = query.OrderByDescending(m => m.PlannedStartDate).Take(12).ToList();
             missionList.SetItems(rows.Select(m =>
             {

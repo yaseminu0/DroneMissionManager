@@ -1,5 +1,6 @@
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
+using DevExpress.XtraMap;
 using DroneMissionManager.Common;
 using DroneMissionManager.Models;
 using DroneMissionManager.Pages;
@@ -24,9 +25,14 @@ namespace DroneMissionManager.Forms
         private readonly DateEdit end = UiKit.CreateDateTime();
         private readonly ComboBoxEdit status = UiKit.CreateCombo(DisplayText.MissionStatuses);
         private readonly ComboBoxEdit drone = UiKit.CreateCombo();
+        private readonly ComboBoxEdit pilot = UiKit.CreateCombo();
+        private readonly ComboBoxEdit type = UiKit.CreateCombo(DisplayText.MissionTypes);
+        private readonly TextEdit latitude = new();
+        private readonly TextEdit longitude = new();
         private readonly MissionMap map = new();
         private readonly HtmlView summary = new();
         private IReadOnlyList<Drone> drones = Array.Empty<Drone>();
+        private DataSnapshot? snapshot;
 
         public MissionForm() : base(new MissionRepository())
         {
@@ -45,11 +51,18 @@ namespace DroneMissionManager.Forms
             location.Properties.NullValuePrompt = "Örn. Elazığ / Merkez / Harput Kalesi";
             origin.Properties.NullValuePrompt = "Boş bırakılabilir · örn. Elazığ / Merkez";
 
+            latitude.Properties.NullValuePrompt = "Örn. 38,67431 (boş bırakılabilir)";
+            longitude.Properties.NullValuePrompt = "Örn. 39,22264";
+
             AddField(General, "Görev Adı", name);
+            AddField(General, "Görev Türü", type);
             AddField(General, "Hedef Konum (il / ilçe / mahalle)", location);
+            AddField(General, "Hedef Enlem (WGS84 · isteğe bağlı)", latitude);
+            AddField(General, "Hedef Boylam (WGS84 · isteğe bağlı)", longitude);
             AddField(General, "Kalkış Noktası (isteğe bağlı · rota için)", origin);
-            AddField(General, "Görev Talimatı ve Açıklama", description);
+            AddField(General, "Görev Talimatı ve Operasyon Notları", description);
             AddField(Schedule, "Atanan İHA", drone);
+            AddField(Schedule, "Atanan Pilot", pilot);
             AddField(Schedule, "Başlangıç Zamanı", start);
             AddField(Schedule, "Tahmini Bitiş Zamanı", end);
             AddField(Schedule, "Durum", status);
@@ -59,7 +72,8 @@ namespace DroneMissionManager.Forms
         protected override AppArea Area => AppArea.Missions;
 
         protected override EntityText Info => new("Görev",
-            "Ad, konum ve tarihler zorunludur. Aynı İHA'ya saatleri çakışan iki açık görev verilemez.",
+            "Ad, konum ve tarihler zorunludur. Akış: Planlandı → Onaylandı → Devam Ediyor → Tamamlandı (her aşamada İptal). " +
+            "Onay için uçuşa elverişli İHA ve pilot gerekir. Aynı İHA veya pilota saatleri çakışan iki açık görev verilemez.",
             AppIcons.Mission, "Ayrıntıları görmek için bir görev seçin. Konumda il veya ilçe adı geçerse görev haritada gösterilir.");
 
         protected override Report ExportReport => new MissionStatusReport();
@@ -68,6 +82,7 @@ namespace DroneMissionManager.Forms
         {
             new("Devam Eden", row => row.Status == DisplayText.MissionStatuses["In Progress"], StatusKind.Info),
             new("Planlanan", row => row.Status == DisplayText.MissionStatuses["Planned"], StatusKind.Neutral),
+            new("Onaylanan", row => row.Status == DisplayText.MissionStatuses["Approved"], StatusKind.Info),
             new("Gecikmiş", row => row.Priority == MissionTiming.Critical, StatusKind.Critical),
             new("Tamamlanan", row => row.Status == DisplayText.MissionStatuses["Completed"], StatusKind.Good)
         };
@@ -78,7 +93,8 @@ namespace DroneMissionManager.Forms
         protected override IEnumerable<ColumnSpec> ColumnSpecs => new ColumnSpec[]
         {
             new(nameof(MissionRow.Id), "No"), new(nameof(MissionRow.Name), "Görev Adı"),
-            new(nameof(MissionRow.Drone), "Atanan İHA"), new(nameof(MissionRow.Location), "Konum"),
+            new(nameof(MissionRow.Type), "Tür"), new(nameof(MissionRow.Drone), "Atanan İHA"),
+            new(nameof(MissionRow.Pilot), "Pilot"), new(nameof(MissionRow.Location), "Konum"),
             new(nameof(MissionRow.Priority), "Öncelik"), new(nameof(MissionRow.Start), "Başlangıç", true),
             new(nameof(MissionRow.End), "Bitiş", true), new(nameof(MissionRow.Status), "Durum"),
             new(nameof(MissionRow.Elapsed), "Plan Süresi")
@@ -113,6 +129,8 @@ namespace DroneMissionManager.Forms
         protected override void OnSelected(Mission? mission)
         {
             map.Highlight(mission);
+            map.ShowTracks(mission == null || snapshot == null ? Array.Empty<(string, List<GeoPoint>)>() : RecordedTracks(mission.Id, snapshot));
+            RefreshStatusChoices(mission?.Status);
             summary.Show(() => Summary(mission));
         }
 
@@ -161,9 +179,12 @@ namespace DroneMissionManager.Forms
             MissionRow row = MissionRow.From(mission);
             return new(row.Name, row.Location, row.Status, new[]
             {
-                ("İHA", row.Drone), ("Başlangıç", $"{row.Start:dd.MM.yyyy HH:mm}"),
+                ("Tür", row.Type), ("İHA", row.Drone), ("Pilot", row.Pilot),
+                ("Başlangıç", $"{row.Start:dd.MM.yyyy HH:mm}"),
                 ("Bitiş", $"{row.End:dd.MM.yyyy HH:mm}"), ("Öncelik", $"{row.Priority} (tarihlerden hesaplanır)"),
-                ("Haritada", ProvinceCatalog.Locate(row.Location)?.Label ?? "Konum bulunamadı"),
+                ("Haritada", ProvinceCatalog.Locate(mission)?.Label ?? "Konum bulunamadı"),
+                ("Uçuşlar", snapshot == null ? "-" : FlightSummary(mission.Id, snapshot)),
+                ("Sonraki adım", NextStep(mission)),
                 ("Açıklama", row.Description)
             })
             {
@@ -173,12 +194,78 @@ namespace DroneMissionManager.Forms
 
         protected override MissionRow ToRow(Mission entity) => MissionRow.From(entity);
 
+        private List<CrewMember> pilots = new();
+
+        protected override void PrepareChoices()
+        {
+            snapshot = new SnapshotService().Load();
+            pilots = new CrewService().Pilots(includeInactive: true);
+        }
+
         protected override void LoadChoices()
         {
-            drones = new DroneRepository().GetAll();
+            if (snapshot == null)
+                return;
+            drones = snapshot.Drones;
             UiKit.Fill(drone, drones
-                .Select(d => new Choice<int?>(d.Id, $"{d.DisplayName} · {DisplayText.Translate(DisplayText.DroneStatuses, d.Status)}"))
+                .Select(d => new Choice<int?>(d.Id, DroneLabel(d)))
                 .Prepend(new Choice<int?>(null, "(Atanmadı)")));
+            UiKit.Fill(pilot, pilots
+                .Select(p => new Choice<int?>(p.Id, p.Label))
+                .Prepend(new Choice<int?>(null, "(Atanmadı)")));
+        }
+
+        // Listede İHA'nın uçuşa uygunluğu da görünür; uygun olmayan İHA onaylı göreve kaydedilemez.
+        private string DroneLabel(Drone d)
+        {
+            Readiness readiness = snapshot!.ReadinessOf(d);
+            return $"{d.DisplayName} · {DisplayText.Translate(DisplayText.DroneStatuses, d.Status)}" +
+                   (readiness.CanFly ? "" : " · uçuşa uygun değil");
+        }
+
+        // Durum listesinde yalnızca geçerli geçişler bulunur (kural kayıt katmanında da denetlenir).
+        private void RefreshStatusChoices(string? current)
+        {
+            UiKit.Fill(status, MissionWorkflow.AllowedFrom(current)
+                .Select(s => new Choice<string>(s, DisplayText.Translate(DisplayText.MissionStatuses, s))));
+            UiKit.Select(status, current ?? MissionWorkflow.Planned);
+        }
+
+        private static string FlightSummary(int missionId, DataSnapshot data)
+        {
+            List<Flight> flights = data.Flights.Where(f => f.MissionId == missionId).ToList();
+            if (flights.Count == 0)
+                return "Henüz uçuş yok";
+            double minutes = flights.Where(f => f.LandingTime.HasValue).Sum(f => f.DurationMinutes);
+            return $"{flights.Count} uçuş · {DisplayText.ShortDuration(minutes)}" + (flights.Any(f => f.IsInAir) ? " · biri havada" : "");
+        }
+
+        private static string NextStep(Mission mission) => mission.Status switch
+        {
+            MissionWorkflow.Planned => mission.DroneId == null || mission.PilotId == null ? "İHA ve pilot atayıp onaylayın" : "Görevi onaylayın",
+            MissionWorkflow.Approved => "Uçuş kaydı açın (ilk uçuşla görev başlar) veya durumu Devam Ediyor yapın",
+            MissionWorkflow.InProgress => "Uçuşlar bitince görevi Tamamlandı yapın",
+            _ => "Kapalı görev · değiştirilemez"
+        };
+
+        // Görevin uçuş günlüklerinde kayıtlı koordinatlar, uçuş bazında zaman sırasıyla.
+        private static IReadOnlyList<(string, List<GeoPoint>)> RecordedTracks(int missionId, DataSnapshot data)
+        {
+            HashSet<int> flights = data.Flights.Where(f => f.MissionId == missionId).Select(f => f.Id).ToHashSet();
+            return data.Logs.Where(l => flights.Contains(l.FlightId) && l.HasPosition)
+                .GroupBy(l => l.FlightId)
+                .Select(g => (Flight.FormatNumber(g.Key), g.OrderBy(l => l.RecordedAt).Select(l => new GeoPoint(l.Latitude!.Value, l.Longitude!.Value)).ToList()))
+                .ToList();
+        }
+
+        private static double? ReadCoordinate(TextEdit edit, string name)
+        {
+            string text = edit.Text.Trim().Replace(',', '.');
+            if (text.Length == 0)
+                return null;
+            return double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value)
+                ? value
+                : throw new InputValidationException($"{name} sayı olmalıdır (örn. 38,67431).");
         }
 
         // Kaydetmeden önce de görülsün: seçilen İHA o saatlerde boş mu?
@@ -192,18 +279,29 @@ namespace DroneMissionManager.Forms
             Mission draft = new()
             {
                 Id = Selected?.Id ?? 0, PlannedStartDate = from, PlannedEndDate = to,
-                Status = UiKit.Selected<string>(status) ?? "Planned", DroneId = UiKit.Selected<int?>(drone)
+                Status = UiKit.Selected<string>(status) ?? "Planned", DroneId = UiKit.Selected<int?>(drone),
+                PilotId = UiKit.Selected<int?>(pilot)
             };
             Drone? assigned = drones.FirstOrDefault(d => d.Id == draft.DroneId);
+            Readiness? readiness = assigned == null || snapshot == null ? null : snapshot.ReadinessOf(assigned);
+            bool needsCrew = draft.Status is MissionWorkflow.Approved or MissionWorkflow.InProgress;
 
-            if (to < from)
+            if (Selected != null && MissionWorkflow.IsTerminal(Selected.Status))
+                Editor.SetNotice("Bu görev kapandı (tamamlandı / iptal); değiştirilemez.", StatusKind.Neutral);
+            else if (to < from)
                 Editor.SetNotice("Bitiş zamanı başlangıçtan önce olamaz.", StatusKind.Critical);
             else if (draft.FindConflict(Entities) is Mission conflict)
                 Editor.SetNotice($"Çakışma: {conflict.ConflictMessage}", StatusKind.Critical);
+            else if (needsCrew && (draft.DroneId == null || draft.PilotId == null))
+                Editor.SetNotice("Onaylanan veya başlayan göreve İHA ve pilot atanmalıdır.", StatusKind.Critical);
             else if (draft.DroneId == null)
-                Editor.SetNotice("İHA atanmadı. Görev kaydedilebilir, İHA sonra atanabilir.", StatusKind.Neutral);
-            else if (assigned?.IsInMaintenance == true && draft.IsOpen)
-                Editor.SetNotice("Seçilen İHA şu anda bakımda; görev zamanına kadar hazır olmalıdır.", StatusKind.Warning);
+                Editor.SetNotice("İHA atanmadı. Planlı görev kaydedilebilir; onaydan önce İHA ve pilot atayın.", StatusKind.Neutral);
+            else if (readiness is { CanFly: false } && needsCrew)
+                Editor.SetNotice($"İHA uçuşa uygun değil: {readiness.Reason}", StatusKind.Critical);
+            else if (readiness is { CanFly: false })
+                Editor.SetNotice($"Uyarı: {readiness.Reason} Görev onaylanmadan önce İHA hazır olmalıdır.", StatusKind.Warning);
+            else if (readiness is { Warnings.Count: > 0 })
+                Editor.SetNotice("Uyarı: " + string.Join(" ", readiness.Warnings) + PlaceNote(), StatusKind.Warning);
             else
                 Editor.SetNotice("Zamanlama ve İHA uygunluğu doğrulandı: çakışan görev yok." + PlaceNote(), StatusKind.Good);
         }
@@ -230,7 +328,11 @@ namespace DroneMissionManager.Forms
             PlannedEndDate = UiKit.ReadDate(end)
                 ?? throw new InputValidationException("Bitiş tarihini seçin."),
             Status = UiKit.Selected<string>(status) ?? "",
-            DroneId = UiKit.Selected<int?>(drone)
+            DroneId = UiKit.Selected<int?>(drone),
+            PilotId = UiKit.Selected<int?>(pilot),
+            MissionType = UiKit.Selected<string>(type) ?? "",
+            Latitude = ReadCoordinate(latitude, "Enlem"),
+            Longitude = ReadCoordinate(longitude, "Boylam")
         };
 
         protected override void ShowInputs(Mission mission)
@@ -242,8 +344,12 @@ namespace DroneMissionManager.Forms
             description.Text = mission.Description;
             start.EditValue = mission.PlannedStartDate;
             end.EditValue = mission.PlannedEndDate;
-            UiKit.Select(status, mission.Status);
+            RefreshStatusChoices(mission.Status);
             UiKit.Select(drone, mission.DroneId);
+            UiKit.Select(pilot, mission.PilotId);
+            UiKit.Select(type, mission.MissionType ?? "");
+            latitude.Text = mission.Latitude?.ToString("0.000000", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")) ?? "";
+            longitude.Text = mission.Longitude?.ToString("0.000000", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")) ?? "";
         }
 
         protected override void ClearInputs()
@@ -255,8 +361,11 @@ namespace DroneMissionManager.Forms
             DateTime hour = DateTime.Now.Date.AddHours(DateTime.Now.Hour + 1);
             start.EditValue = hour;
             end.EditValue = hour.AddHours(2);
-            UiKit.Select(status, "Planned");
+            RefreshStatusChoices(null);
             UiKit.Select<int?>(drone, null);
+            UiKit.Select<int?>(pilot, null);
+            UiKit.Select(type, "");
+            latitude.Text = longitude.Text = "";
         }
     }
 }

@@ -32,6 +32,17 @@ namespace DroneMissionManager.Models
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? LastLoginAt { get; set; }
 
+        // Hesap bazlı giriş kilidi: hatalı denemeler hesabın kendisinde sayılır, uygulama
+        // yeniden başlasa da kilit korunur. Bir hesabın kilidi diğer kullanıcıları etkilemez.
+        public int FailedLoginCount { get; set; }
+        public DateTime? LockoutEnd { get; set; }
+
+        // Yönetici parola verdiğinde kullanıcı ilk girişte kendi parolasını belirlemek zorundadır.
+        public bool MustChangePassword { get; set; }
+
+        // Uçuş yapabilen roller: operatör (pilot) ve yönetici.
+        public bool CanPilot => IsActive && Role is Operator or Admin;
+
         public override string DisplayName => $"{FullName} ({Username})";
 
         public static string Normalize(string? value) => (value ?? "").Trim().ToLowerInvariant();
@@ -44,7 +55,8 @@ namespace DroneMissionManager.Models
             Require(!string.IsNullOrWhiteSpace(FullName), "Ad soyad boş olamaz.");
             Require(MailAddress.TryCreate(Email, out _), "Geçerli bir e-posta adresi yazın.");
             Require(DisplayText.Roles.ContainsKey(Role), "Geçerli bir rol seçin.");
-            Require(PasswordHash.Length > 0, "Yeni kullanıcı için parola belirleyin.");
+            // Düzenlemede boş özet "parola değişmedi" demektir; yalnızca yeni kayıtta zorunludur.
+            Require(Id != 0 || PasswordHash.Length > 0, "Yeni kullanıcı için parola belirleyin.");
         }
     }
 }

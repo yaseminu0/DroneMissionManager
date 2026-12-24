@@ -265,7 +265,7 @@ namespace DroneMissionManager.Pages
         }
 
         private List<Mission> OpenMissions(int droneId) =>
-            data!.Missions.Where(m => m.DroneId == droneId && m.Status is "Planned" or "In Progress").ToList();
+            data!.Missions.Where(m => m.DroneId == droneId && m.IsOpen).ToList();
 
         private bool CanMoveTo(string status) =>
             selected != null && UserSessionCanEdit && selected.Status != DisplayText.DroneStatuses[status];
@@ -289,7 +289,7 @@ namespace DroneMissionManager.Pages
 
                 Drone source = data!.Drones.First(drone => drone.Id == card.Id);
                 repository.Update(new Drone(source.Model, source.SerialNumber, source.BatteryLevel)
-                    { Id = source.Id, Status = status });
+                    { Id = source.Id, Version = source.Version, Status = status });
                 UiKit.Notify($"{card.Model}: {DisplayText.DroneStatuses[status]}");
                 UiKit.RaiseDataChanged();
                 return true;

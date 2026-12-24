@@ -34,6 +34,15 @@ namespace DroneMissionManager.Pages
                     Hint = "Veritabanı ve yapay zekâ bileşenlerini yeniden denetler.",
                     CanExecute = () => !busy
                 },
+                new("Yapay Zekâ", "Model Ayarları", AppIcons.Assistant, async () => await EditAssistantAsync())
+                {
+                    Hint = "Ollama adresini (yalnızca bu bilgisayar) ve model adını değiştirir. Yalnızca yönetici.",
+                    CanExecute = () => !busy && Security.UserSession.IsAdmin
+                },
+                new("Sistem", "Günlük Klasörü", AppIcons.Database, OpenLogFolder)
+                {
+                    Hint = "Geliştirici hata günlüğünün bulunduğu klasörü açar (parola/kod içermez)."
+                },
                 new("E-posta", "Test E-postası", AppIcons.Send, async () => await SendTestMailAsync())
                 {
                     Hint = "SMTP ayarlarını denemek için oturumdaki kullanıcının e-posta adresine bir deneme iletisi gönderir.",
@@ -122,8 +131,9 @@ namespace DroneMissionManager.Pages
             {
                 StringBuilder html = new(Card(service, "Ollama hizmeti", new[]
                 {
-                    ("Adres", "localhost:11434"),
-                    ("Model", "qwen2.5:3b")
+                    ("Adres", AssistantSettings.Url.Authority),
+                    ("Model", AssistantSettings.Model),
+                    ("Zaman aşımı", $"{AiAssistantService.RequestTimeout.TotalSeconds:0} sn · iptal edilebilir")
                 }, close: false));
                 html.Append(Status(model, "Model durumu"));
                 return html.Append("</div>").ToString();
@@ -133,8 +143,12 @@ namespace DroneMissionManager.Pages
                 Html.Field("Rol", Security.UserSession.Current == null ? "—"
                     : Common.DisplayText.Translate(Common.DisplayText.Roles, Security.UserSession.Current.Role)) +
                 Html.Field("Parola saklama", "PBKDF2-SHA256 · tuzlu") +
-                Html.Field("Hatalı giriş", "5 denemede 30 sn bekleme") +
-                Html.Field("Yetki denetimi", "Ekranda ve veri katmanında") + "</div>");
+                Html.Field("Hatalı giriş", $"Hesap başına {Security.AuthenticationService.MaximumFailures} denemede {Security.AuthenticationService.LockDuration.TotalMinutes:0} dk kilit") +
+                Html.Field("Parola kuralı", Security.PasswordPolicy.ShortHint) +
+                Html.Field("Yetki denetimi", "Okuma/yazma/silme veri katmanında · hesap her işlemde yeniden doğrulanır") +
+                Html.Field("Eşzamanlılık", "PostgreSQL xmin ile iyimser kilit") +
+                Html.Field("Denetim kaydı", "Veritabanında (AuditLog) · yönetici görür") +
+                Html.Field("Hata günlüğü", Services.AppLog.Folder) + "</div>");
             // SMTP yalnızca ortam değişkenlerinden okunur; parola gösterilmez ve dosyaya yazılmaz.
             SmtpSettings? smtp = SmtpSettings.FromEnvironment();
             mail.Show(() => "<div class='page'>" +
@@ -146,6 +160,60 @@ namespace DroneMissionManager.Pages
                 (mailResult != null ? $"<div class='muted' style='margin-top: 6px;'>{Html.Text(mailResult)}</div>"
                     : smtp == null ? "<div class='muted' style='margin-top: 6px;'>Tanımlı değilken parolayı yönetici Kullanıcı Yönetimi sayfasından sıfırlar.</div>" : "") +
                 "</div>");
+        }
+
+        // Ollama adresi/modeli: küçük bir giriş penceresi; adres yalnızca loopback olabilir.
+        private async Task EditAssistantAsync()
+        {
+            using XtraForm dialog = new() { Text = "Yapay Zekâ Model Ayarları", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false };
+            dialog.ClientSize = UiKit.Scale(420, 210);
+            TextEdit url = new() { Text = AssistantSettings.Url.ToString() };
+            TextEdit model = new() { Text = AssistantSettings.Model };
+            LabelControl error = new() { AutoSizeMode = LabelAutoSizeMode.Vertical, Width = UiKit.Scale(376) };
+            error.Appearance.ForeColor = UiTheme.Red600;
+            int x = UiKit.Scale(22), y = UiKit.Scale(16), w = UiKit.Scale(376);
+            foreach ((string caption, TextEdit edit) in new[] { ("Ollama adresi (yalnızca localhost)", url), ("Model adı", model) })
+            {
+                dialog.Controls.Add(new LabelControl { Text = caption, Location = new Point(x, y) });
+                edit.Bounds = new Rectangle(x, y + UiKit.Scale(18), w, UiKit.Scale(28));
+                dialog.Controls.Add(edit);
+                y += UiKit.Scale(58);
+            }
+            error.Location = new Point(x, y);
+            dialog.Controls.Add(error);
+            SimpleButton save = UiKit.CreateButton("Kaydet", () =>
+            {
+                try
+                {
+                    AssistantSettings.Save(url.Text, model.Text);
+                    dialog.DialogResult = DialogResult.OK;
+                }
+                catch (Exception exception)
+                {
+                    error.Text = Common.ErrorMessages.From(exception);
+                }
+            }, "primary");
+            save.Bounds = new Rectangle(x + w - UiKit.Scale(110), dialog.ClientSize.Height - UiKit.Scale(46), UiKit.Scale(110), UiKit.Scale(32));
+            dialog.Controls.Add(save);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                Services.AuditService.Write("Update", "Settings", null, $"Yapay zekâ ayarı: {AssistantSettings.Url.Authority} · {AssistantSettings.Model}");
+                UiKit.Notify("Yapay zekâ ayarları kaydedildi.");
+                await RefreshStatusAsync();
+            }
+        }
+
+        private static void OpenLogFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(Services.AppLog.Folder);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Services.AppLog.Folder) { UseShellExecute = true });
+            }
+            catch (Exception exception)
+            {
+                UiKit.ShowError(exception);
+            }
         }
 
         private async Task SendTestMailAsync()

@@ -87,18 +87,14 @@ namespace DroneMissionManager.Services.Health
 
     public abstract class OllamaCheckBase : HealthCheckBase
     {
-        private static readonly HttpClient Client = new()
-        {
-            BaseAddress = new Uri("http://localhost:11434/"),
-            Timeout = TimeSpan.FromSeconds(5)
-        };
+        private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(5) };
 
         protected override string FailureMessage =>
             "Ollama hizmetine ulaşılamadı. Ollama uygulamasını başlatın.";
 
         protected static async Task<List<string>> GetModelNamesAsync(CancellationToken cancellationToken)
         {
-            string json = await Client.GetStringAsync("api/tags", cancellationToken);
+            string json = await Client.GetStringAsync(new Uri(AssistantSettings.Url, "api/tags"), cancellationToken);
             using JsonDocument document = JsonDocument.Parse(json);
 
             return document.RootElement.GetProperty("models")
@@ -121,7 +117,7 @@ namespace DroneMissionManager.Services.Health
 
     public sealed class OllamaModelCheck : OllamaCheckBase
     {
-        private const string ModelName = "qwen2.5:3b";
+        private static string ModelName => AssistantSettings.Model;
 
         protected override string Component => "Yapay zekâ modeli";
 

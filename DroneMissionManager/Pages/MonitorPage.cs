@@ -201,7 +201,16 @@ namespace DroneMissionManager.Pages
                 Html.Field("Hata sayısı", $"{errors}") + "</div></div>");
         }
 
-        private void OnJournalChanged(object? sender, EventArgs e) => ShowJournal();
+        // Günlük arka plan görevlerinden de güncellenebilir; tablo yalnızca arayüz iş parçacığında yenilenir.
+        private void OnJournalChanged(object? sender, EventArgs e)
+        {
+            if (IsDisposed || !IsHandleCreated)
+                return;
+            if (InvokeRequired)
+                BeginInvoke(ShowJournal);
+            else
+                ShowJournal();
+        }
 
         private void ShowJournal() => journal.DataSource = SessionJournal.Entries.ToList();
 

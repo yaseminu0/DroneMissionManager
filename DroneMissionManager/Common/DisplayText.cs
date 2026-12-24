@@ -23,6 +23,7 @@ public static class DisplayText
     public static readonly IReadOnlyDictionary<string, string> MissionStatuses = new Dictionary<string, string>
     {
         ["Planned"] = "Planlandı (Beklemede)",
+        ["Approved"] = "Onaylandı",
         ["In Progress"] = "Devam Ediyor",
         ["Completed"] = "Tamamlandı",
         ["Cancelled"] = "İptal Edildi"
@@ -35,6 +36,42 @@ public static class DisplayText
         ["Error"] = "Hata",
         ["Status Change"] = "Durum Değişikliği",
         ["System Event"] = "Sistem Olayı"
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> MissionTypes = new Dictionary<string, string>
+    {
+        [""] = "Belirtilmedi",
+        ["Inspection"] = "Denetim / Keşif",
+        ["Mapping"] = "Haritalama",
+        ["Surveillance"] = "Gözetleme",
+        ["SearchRescue"] = "Arama Kurtarma",
+        ["Delivery"] = "Taşıma",
+        ["Training"] = "Eğitim",
+        ["Test"] = "Test Uçuşu"
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> MaintenanceTypes = new Dictionary<string, string>
+    {
+        ["Scheduled"] = "Periyodik Bakım",
+        ["Repair"] = "Arıza Onarımı",
+        ["Inspection"] = "Muayene",
+        ["Battery"] = "Batarya Bakımı",
+        ["Firmware"] = "Yazılım Güncelleme",
+        ["Calibration"] = "Kalibrasyon"
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> MaintenanceStatuses = new Dictionary<string, string>
+    {
+        ["Open"] = "Açık",
+        ["In Progress"] = "Çalışılıyor",
+        ["Testing"] = "Test Ediliyor",
+        ["Completed"] = "Tamamlandı"
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> LogSources = new Dictionary<string, string>
+    {
+        ["Manual"] = "Elle girildi",
+        ["Imported"] = "Dosyadan aktarıldı"
     };
 
     // Sözlükte olmayan eski değerler olduğu gibi gösterilir.

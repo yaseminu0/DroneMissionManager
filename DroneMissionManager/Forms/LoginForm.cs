@@ -56,7 +56,10 @@ public sealed class LoginForm : XtraForm
             using ForgotPasswordDialog dialog = new(userField.Editor.Text);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
+                if (dialog.ResetEmail != null)
+                    userField.Editor.Text = dialog.ResetEmail;
                 passField.Editor.Text = "";
+                ShowNotice("Parolanız güncellendi. Yeni parolanızla giriş yapın.");
                 passField.Editor.Focus();
             }
         };

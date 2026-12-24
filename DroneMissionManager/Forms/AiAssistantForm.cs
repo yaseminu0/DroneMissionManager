@@ -41,6 +41,7 @@ namespace DroneMissionManager.Forms
         private int modelCount;
         private int dots;
         private bool busy;
+        private CancellationTokenSource? pending;      // süren model isteği (iptal edilebilir)
 
         private static readonly string[] Examples =
         {
@@ -67,6 +68,8 @@ namespace DroneMissionManager.Forms
             {
                 new("Sohbet", "Soruyu Gönder", AppIcons.Send, () => _ = AskAsync(input.Text.Trim()))
                     { Hint = "Yazdığınız soruyu asistana iletir.", CanExecute = () => !busy },
+                new("Sohbet", "İsteği İptal Et", AppIcons.Delete, CancelRequest)
+                    { Hint = "Yanıtı beklenen yapay zekâ isteğini durdurur.", CanExecute = () => busy },
                 new("Sohbet", "Sohbeti Temizle", AppIcons.Clear, ClearChat)
                     { Hint = "Ekrandaki konuşmayı siler; kayıtlar etkilenmez.", CanExecute = () => !busy },
                 new("Durum", "Bağlantıyı Denetle", AppIcons.Refresh, () => _ = RefreshInsightsAsync())
@@ -98,7 +101,11 @@ namespace DroneMissionManager.Forms
             };
             send.Dock = DockStyle.Right;
             send.Width = UiKit.Scale(124);
-            send.Click += async (sender, e) => await AskAsync(input.Text.Trim());
+            send.Click += async (sender, e) =>
+            {
+                if (busy) CancelRequest();      // beklerken düğme "İptal Et" olur
+                else await AskAsync(input.Text.Trim());
+            };
 
             Panel inputRow = new() { Dock = DockStyle.Bottom, Height = UiKit.Scale(58), Padding = new Padding(0, UiKit.Scale(8), 0, 0) };
             inputRow.Controls.Add(input);
@@ -124,7 +131,11 @@ namespace DroneMissionManager.Forms
             Add("assistant", Greeting);
             ApplyColors();
             Load += async (sender, e) => await RefreshInsightsAsync();
-            FormClosed += (sender, e) => typing.Dispose();
+            FormClosed += (sender, e) =>
+            {
+                pending?.Cancel();      // sayfa kapanınca bekleyen istek bırakılmaz
+                typing.Dispose();
+            };
         }
 
         public void ApplyTheme(bool dark)
@@ -173,9 +184,9 @@ namespace DroneMissionManager.Forms
         {
             StringBuilder html = new("<div class='page'>");
             StatusKind kind = model == null ? StatusKind.Neutral : model.IsHealthy ? StatusKind.Good : StatusKind.Critical;
-            html.Append("<div class='summary'><div class='row between'><b>Qwen 2.5 · 3B</b>")
+            html.Append($"<div class='summary'><div class='row between'><b>{Html.Text(AssistantSettings.Model)}</b>")
                 .Append(Html.Badge(model == null ? "Denetleniyor" : model.IsHealthy ? "Bağlı" : "Bağlantı yok", kind))
-                .Append("</div><div class='muted' style='margin-top: 4px;'>Ollama · yerel sunucu (localhost:11434)</div>");
+                .Append($"</div><div class='muted' style='margin-top: 4px;'>Ollama · yerel sunucu ({Html.Text(AssistantSettings.Url.Authority)})</div>");
             if (model != null && !model.IsHealthy)
                 html.Append($"<div class='muted' style='margin-top: 6px;'>{Html.Text(model.Message)}</div>");
             html.Append("</div>");
@@ -204,13 +215,19 @@ namespace DroneMissionManager.Forms
         private void SetBusy(bool value)
         {
             busy = value;
-            send.Enabled = !value;
-            send.Text = value ? "Bekleyin..." : "Gönder";
+            send.Enabled = true;
+            send.Text = value ? "İptal Et" : "Gönder";
             input.Properties.ReadOnly = value;
             if (value) typing.Start(); else typing.Stop();
             dots = 0;
             Render();
             CommandStateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void CancelRequest()
+        {
+            try { pending?.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
 
         private void ClearChat()
@@ -245,8 +262,9 @@ namespace DroneMissionManager.Forms
                 }
                 else
                 {
+                    pending = new CancellationTokenSource();
                     string reply = await assistant.GetAnswerAsync(                  // 3) yapay zekâ
-                        question, context.BuildContext(snapshot));
+                        question, context.BuildContext(snapshot), pending.Token);
                     Add("assistant", reply, source: "Yapay zekâ yorumu · sayıları tablolardan doğrulayın");
                     modelCount++;
                     lastSource = "Qwen modeli";
@@ -257,9 +275,13 @@ namespace DroneMissionManager.Forms
             {
                 Add("assistant", "Ollama'ya ulaşılamadı. Ollama uygulamasını başlatıp tekrar deneyin.", true);
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (pending?.IsCancellationRequested == true)
             {
-                Add("assistant", "Model zamanında yanıt vermedi. Lütfen tekrar deneyin.", true);
+                Add("assistant", "İstek iptal edildi.", true);
+            }
+            catch (OperationCanceledException)
+            {
+                Add("assistant", $"Model {AiAssistantService.RequestTimeout.TotalSeconds:0} saniye içinde yanıt vermedi. Lütfen tekrar deneyin.", true);
             }
             catch (Exception exception)
             {
@@ -267,6 +289,8 @@ namespace DroneMissionManager.Forms
             }
             finally
             {
+                pending?.Dispose();
+                pending = null;
                 if (!IsDisposed)
                 {
                     SetBusy(false);

@@ -22,6 +22,53 @@ namespace DroneMissionManager.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DroneMissionManager.Models.AuditEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int?>("EntityId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.ToTable("AuditLog", (string)null);
+                });
+
             modelBuilder.Entity("DroneMissionManager.Models.Drone", b =>
                 {
                     b.Property<int>("Id")
@@ -44,6 +91,12 @@ namespace DroneMissionManager.Migrations
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -77,14 +130,39 @@ namespace DroneMissionManager.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("PilotId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("PreflightById")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PreflightChecks")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("");
+
+                    b.Property<DateTime?>("PreflightCompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("TakeoffTime")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
                     b.HasIndex("DroneId");
 
                     b.HasIndex("MissionId");
+
+                    b.HasIndex("PilotId");
+
+                    b.HasIndex("PreflightById");
 
                     b.ToTable("Flights");
                 });
@@ -97,12 +175,24 @@ namespace DroneMissionManager.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<double?>("AltitudeMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("BatteryPercent")
+                        .HasColumnType("double precision");
+
                     b.Property<string>("EventType")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<int>("FlightId")
                         .HasColumnType("integer");
+
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("Message")
                         .IsRequired()
@@ -111,11 +201,92 @@ namespace DroneMissionManager.Migrations
                     b.Property<DateTime>("RecordedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Manual");
+
+                    b.Property<double?>("SpeedMps")
+                        .HasColumnType("double precision");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FlightId");
 
                     b.ToTable("FlightLogs");
+                });
+
+            modelBuilder.Entity("DroneMissionManager.Models.MaintenanceRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Airworthy")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DroneId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MaintenanceType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("NextDueDate")
+                        .HasColumnType("date");
+
+                    b.Property<double?>("NextDueFlightHours")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("OpenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Problem")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReplacedParts")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("TechnicianId")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("WorkPerformed")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TechnicianId");
+
+                    b.HasIndex("DroneId", "Status");
+
+                    b.ToTable("MaintenanceRecords");
                 });
 
             modelBuilder.Entity("DroneMissionManager.Models.Mission", b =>
@@ -133,13 +304,28 @@ namespace DroneMissionManager.Migrations
                     b.Property<int?>("DroneId")
                         .HasColumnType("integer");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("MissionType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<int?>("PilotId")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("PlannedEndDate")
                         .HasColumnType("timestamp without time zone");
@@ -151,9 +337,17 @@ namespace DroneMissionManager.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DroneId");
+
+                    b.HasIndex("PilotId");
 
                     b.ToTable("Missions");
                 });
@@ -173,6 +367,9 @@ namespace DroneMissionManager.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int>("FailedLoginCount")
+                        .HasColumnType("integer");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasColumnType("text");
@@ -182,6 +379,12 @@ namespace DroneMissionManager.Migrations
 
                     b.Property<DateTime?>("LastLoginAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LockoutEnd")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -194,6 +397,12 @@ namespace DroneMissionManager.Migrations
                     b.Property<string>("Username")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -219,9 +428,21 @@ namespace DroneMissionManager.Migrations
                         .HasForeignKey("MissionId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("DroneMissionManager.Models.User", "Pilot")
+                        .WithMany()
+                        .HasForeignKey("PilotId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DroneMissionManager.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("PreflightById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Drone");
 
                     b.Navigation("Mission");
+
+                    b.Navigation("Pilot");
                 });
 
             modelBuilder.Entity("DroneMissionManager.Models.FlightLog", b =>
@@ -235,13 +456,38 @@ namespace DroneMissionManager.Migrations
                     b.Navigation("Flight");
                 });
 
+            modelBuilder.Entity("DroneMissionManager.Models.MaintenanceRecord", b =>
+                {
+                    b.HasOne("DroneMissionManager.Models.Drone", "Drone")
+                        .WithMany()
+                        .HasForeignKey("DroneId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DroneMissionManager.Models.User", "Technician")
+                        .WithMany()
+                        .HasForeignKey("TechnicianId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Drone");
+
+                    b.Navigation("Technician");
+                });
+
             modelBuilder.Entity("DroneMissionManager.Models.Mission", b =>
                 {
                     b.HasOne("DroneMissionManager.Models.Drone", "Drone")
                         .WithMany()
                         .HasForeignKey("DroneId");
 
+                    b.HasOne("DroneMissionManager.Models.User", "Pilot")
+                        .WithMany()
+                        .HasForeignKey("PilotId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Drone");
+
+                    b.Navigation("Pilot");
                 });
 #pragma warning restore 612, 618
         }

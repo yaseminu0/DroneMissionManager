@@ -110,6 +110,10 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
     protected virtual FilterSpec? Filter => null;
     protected virtual IEnumerable<FilterPill<TRow>> Pills => Array.Empty<FilterPill<TRow>>();
     protected virtual Report? ExportReport => null;
+    // Arka plan iş parçacığında çalışır: seçim listeleri için gereken veriyi okur (arayüze dokunmaz).
+    protected virtual void PrepareChoices() { }
+
+    // Arayüz iş parçacığında: PrepareChoices'ın okuduğu veriyle seçim listelerini doldurur.
     protected virtual void LoadChoices() { }
     protected virtual void OnEntitiesLoaded() { }
     protected virtual void OnSelected(TEntity? entity) { }
@@ -353,13 +357,39 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
         SelectRow(View.GetRow(View.FocusedRowHandle));
     }
 
-    protected void Reload(int? selectId = null)
+    private int reloadVersion;
+
+    // Veri arka planda okunur, pencere donmaz. Üst üste gelen yenilemelerde yalnızca sonuncusu uygulanır.
+    protected async void Reload(int? selectId = null)
     {
+        int version = ++reloadVersion;
+        List<TEntity>? loaded = null;
+        Exception? failure = null;
+        UseWaitCursor = true;
+        Editor.SetNotice("Kayıtlar yükleniyor...", StatusKind.Neutral);
+        try
+        {
+            loaded = await Task.Run(() =>
+            {
+                PrepareChoices();
+                return repository.GetAll();
+            });
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+        }
+        if (IsDisposed || version != reloadVersion)
+            return;
+        UseWaitCursor = false;
+        Editor.SetNotice("", StatusKind.Neutral);
         try
         {
             loading = true;
+            if (failure != null)
+                throw failure;
             LoadChoices();
-            Entities = repository.GetAll();
+            Entities = loaded!;
             Rows = Entities.Select(ToRow).ToList();
             foreach (GridControl grid in views.Select(view => view.GridControl).Distinct())
                 grid.DataSource = Rows;
@@ -397,6 +427,7 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
         {
             TEntity entity = ReadInputs();
             entity.Id = isNew ? 0 : selected!.Id;
+            entity.Version = isNew ? 0 : selected!.Version;     // eşzamanlı değişiklik denetimi
             entity.Validate();
             if (!ConfirmSave(entity))
                 return;
@@ -414,7 +445,10 @@ public abstract class CrudForm<TEntity, TRow> : XtraForm, ICommandPage, IRecordP
             System.Diagnostics.Debug.WriteLine(exception);
             Editor.ShowError(ErrorMessages.From(exception));
             if (exception is not DomainException)
+            {
+                AppLog.Error(exception, $"{Info.Name} kaydedilemedi");
                 SessionJournal.Error(ErrorMessages.From(exception));
+            }
         }
     }
 

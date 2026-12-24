@@ -16,9 +16,13 @@ public sealed record MapPlace(string Name, double Latitude, double Longitude, Pr
 {
     public string? District { get; init; }       // mahalle ve yerlerde ilçe adı ("Merkez", "Keban"...)
     public bool IsLandmark { get; init; }
+
+    // Kullanıcının girdiği hedef koordinatı (yaklaşık il/ilçe merkezi değil).
+    public bool IsExact { get; init; }
     public bool IsNeighborhood => District != null && !IsLandmark;
 
     public string Label =>
+        IsExact ? $"{Latitude:0.00000}, {Longitude:0.00000} ({Province.Name})" :
         IsLandmark ? $"{Name} ({Province.Name} / {District})"
         : IsNeighborhood ? $"{Province.Name} / {District} / {Name} mahallesi"
         : IsDistrict ? $"{Province.Name} / {Name} ilçe merkezi" : $"{Name} il merkezi";
@@ -92,13 +96,38 @@ public static class ProvinceCatalog
     public static string JoinRoute(string? origin, string destination) =>
         string.IsNullOrWhiteSpace(origin) ? destination.Trim() : origin.Trim() + RouteArrow + destination.Trim();
 
-    // Kalkış ve hedefin ikisi de haritada bulunursa planlanan rota döner.
+    // Görevin haritadaki hedef noktası: girilen koordinat varsa o, yoksa konum metninden
+    // bulunan il/ilçe/yer. Hiçbiri yoksa null (tahmin yürütülmez).
+    public static MapPlace? Locate(Mission mission) =>
+        mission.HasCoordinates ? Exact(mission.Latitude!.Value, mission.Longitude!.Value) : Locate(mission.Location);
+
+    // Koordinatı içeren il (sınır çokgeni), bulunamazsa en yakın il merkezi.
+    public static MapPlace? Exact(double latitude, double longitude)
+    {
+        Province? province = Provinces.Value.FirstOrDefault(p => p.Borders.Any(ring => Contains(ring, latitude, longitude)))
+            ?? Provinces.Value.OrderBy(p => Math.Pow(p.Latitude - latitude, 2) + Math.Pow(p.Longitude - longitude, 2)).FirstOrDefault();
+        return province == null ? null : new MapPlace("Hedef koordinatı", latitude, longitude, province, false) { IsExact = true };
+    }
+
+    private static bool Contains(List<(double Lat, double Lon)> ring, double lat, double lon)
+    {
+        bool inside = false;
+        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+        {
+            if ((ring[i].Lat > lat) != (ring[j].Lat > lat) &&
+                lon < (ring[j].Lon - ring[i].Lon) * (lat - ring[i].Lat) / (ring[j].Lat - ring[i].Lat) + ring[i].Lon)
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    // Kalkış ve hedefin ikisi de haritada bulunursa planlanan rota döner (düz çizgi, canlı GPS değildir).
     public static MissionRoute? Route(Mission mission)
     {
         (string? origin, string destination) = SplitRoute(mission.Location);
         if (origin == null)
             return null;
-        MapPlace? from = LocatePoint(origin), to = LocatePoint(destination);
+        MapPlace? from = LocatePoint(origin), to = mission.HasCoordinates ? Locate(mission) : LocatePoint(destination);
         return from != null && to != null && from.Path != to.Path ? new MissionRoute(mission, from, to) : null;
     }
 
@@ -137,7 +166,7 @@ public static class ProvinceCatalog
     }
 
     public static List<PlaceMissions> GroupByPlace(IEnumerable<Mission> missions) =>
-        missions.Select(mission => (Mission: mission, Place: Locate(mission.Location)))
+        missions.Select(mission => (Mission: mission, Place: Locate(mission)))
             .Where(item => item.Place != null)
             .GroupBy(item => item.Place!.Label)
             .Select(group => new PlaceMissions(group.First().Place!, group.Select(item => item.Mission).ToList()))
@@ -155,7 +184,7 @@ public static class ProvinceCatalog
     }
 
     public static List<ProvinceMissions> Group(IEnumerable<Mission> missions) =>
-        missions.Select(mission => (Mission: mission, Province: Find(SplitRoute(mission.Location).Destination)))
+        missions.Select(mission => (Mission: mission, Province: mission.HasCoordinates ? Locate(mission)?.Province : Find(SplitRoute(mission.Location).Destination)))
             .Where(item => item.Province != null)
             .GroupBy(item => item.Province!)
             .Select(group => new ProvinceMissions(group.Key, group.Select(item => item.Mission).ToList()))

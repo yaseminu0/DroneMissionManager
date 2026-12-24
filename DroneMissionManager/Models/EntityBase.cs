@@ -13,6 +13,10 @@ public abstract class EntityBase : IValidatable
 {
     public int Id { get; set; }
 
+    // PostgreSQL xmin sistem sütunu: kayıt her yazıldığında değişir. Güncellemede eski değer
+    // gönderilir; arada başka biri kaydetmişse güncelleme reddedilir (iyimser eşzamanlılık).
+    public uint Version { get; set; }
+
     public abstract string DisplayName { get; }
 
     public abstract void Validate();

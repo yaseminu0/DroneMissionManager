@@ -20,7 +20,21 @@ namespace DroneMissionManager
 
             // Yakalanmayan hatalar uygulamayı kapatmasın.
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-            Application.ThreadException += (sender, e) => Forms.UiKit.ShowError(e.Exception);
+            Application.ThreadException += (sender, e) =>
+            {
+                Services.AppLog.Error(e.Exception, "Yakalanmayan arayüz hatası");
+                Forms.UiKit.ShowError(e.Exception);
+            };
+            AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
+            {
+                if (e.ExceptionObject is Exception exception)
+                    Services.AppLog.Error(exception, "Yakalanmayan hata");
+            };
+            TaskScheduler.UnobservedTaskException += (sender, e) =>
+            {
+                Services.AppLog.Error(e.Exception, "Gözlenmeyen görev hatası");
+                e.SetObserved();
+            };
 
             // Tema pencereden önce hazırlanır; başlık çubuğu ilk açılışta doğru renktedir.
             Forms.AppSkin.Apply(Forms.UserPreferences.LoadDarkMode());
@@ -42,6 +56,19 @@ namespace DroneMissionManager
                         return;
                 }
                 adminCreated = false;
+
+                // Varsayılan ya da yönetici tarafından verilen parolayla giren kullanıcı, kendi
+                // parolasını belirlemeden ana pencereye geçemez. Vazgeçerse giriş ekranına döner.
+                if (Security.UserSession.MustChangePassword)
+                {
+                    using Forms.ChangePasswordDialog change = new(mandatory: true);
+                    if (change.ShowDialog() != DialogResult.OK)
+                    {
+                        Services.AuditService.Write("SignOut", "User", Security.UserSession.Current?.Id, "Zorunlu parola değişikliği yapılmadı; oturum kapatıldı");
+                        Security.UserSession.End();
+                        continue;
+                    }
+                }
 
                 Form1 main = new();
                 Application.Run(main);

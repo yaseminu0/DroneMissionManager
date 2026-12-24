@@ -6,7 +6,8 @@ public sealed class VerifiedAnswerService
     {
         new DroneCountAnswerer(), new IncompleteMissionAnswerer(), new MissionByStatusAnswerer(), new MissionSummaryAnswerer(),
         new LatestMissionAnswerer(), new FlightDurationAnswerer(), new RecentFlightsAnswerer(),
-        new FlightCountAnswerer(), new WarningLogAnswerer(), new LogCountAnswerer()
+        new FlightCountAnswerer(), new WarningLogAnswerer(), new LogCountAnswerer(),
+        new MaintenanceNeedAnswerer(), new ReadinessAnswerer(), new PilotHoursAnswerer()
     };
 
     public bool TryAnswer(string text, DataSnapshot data, out string answer)

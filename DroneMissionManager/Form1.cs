@@ -92,6 +92,12 @@ namespace DroneMissionManager
                 new("Operasyon", "Bakım Panosu", "İHA'ların bakım durumu", AppIcons.Maintenance,
                     "İHA kartını başka sütuna sürükleyince durumu veritabanında değişir. Aynı işi Bakıma Al ve Bakımı Bitir düğmeleri de yapar.",
                     () => new MaintenancePage()),
+                new("Operasyon", "Bakım Kayıtları", "Bakım geçmişi, yapılan iş ve elverişlilik", AppIcons.Calendar,
+                    "Açık kayıt İHA'yı uçuştan men eder. Kapatmak için yapılan iş ve uçuşa elverişlilik onayı gerekir; sonraki bakım tarihi/saati İHA hazırlığını belirler.",
+                    () => new MaintenanceRecordForm()),
+                new("Operasyon", "Pilotlar", "Pilotların uçuş ve görev istatistikleri", AppIcons.User,
+                    "Pilotlar, Kullanıcı Yönetimi'ndeki operatör ve yönetici hesaplarıdır. Süreler uçuş kayıtlarından hesaplanır.",
+                    () => new Pages.PilotsPage()),
                 new("Analiz", SearchTitle, "Bütün kayıtlarda tek kutudan arama", AppIcons.Search,
                     "Birden çok kelime yazarsanız hepsini içeren kayıtlar bulunur. Kaydı açmak için satıra çift tıklayın.",
                     () => new SearchPage(searchText, Navigate)),
@@ -104,6 +110,9 @@ namespace DroneMissionManager
                 new("Sistem", "Kullanıcı Yönetimi", "Hesaplar, roller ve erişim yetkileri", AppIcons.Users,
                     "Yalnızca yöneticiler görür. Kullanıcılar silinmez, devre dışı bırakılır. Düzenlemede parola alanı boş bırakılırsa parola değişmez.",
                     () => new UserForm(), AdminOnly: true),
+                new("Sistem", "Denetim Kaydı", "Kim, ne zaman, hangi işlemi yaptı", AppIcons.Shield,
+                    "Kayıt ekleme/güncelleme/silme, giriş, kilit ve parola olayları. Parola, kod ve parola özeti yazılmaz. Salt okunurdur.",
+                    () => new Pages.AuditPage(), AdminOnly: true),
                 new("Sistem", "Sistem İzleme", "Bağlantı, oturum ve başarım bilgileri", AppIcons.Monitor,
                     "Bağlantı süreleri sayfa açılınca ölçülür. Oturum kayıtları uygulama kapanınca silinir.",
                     () => new MonitorPage()),
@@ -174,19 +183,13 @@ namespace DroneMissionManager
                 clockTimer.Start();
                 healthTimer.Start();
                 ActiveControl = menu;      // imleç arama kutusunda başlamasın
-                if (UserSession.UsesDefaultPassword)
-                    BeginInvoke(() =>
-                    {
-                        if (XtraMessageBox.Show(this,
-                                "Varsayılan yönetici parolasıyla giriş yaptınız. Güvenlik için parolanızı şimdi değiştirmeniz önerilir.\n\nParolayı değiştirmek ister misiniz?",
-                                "Parola güvenliği", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
-                            ChangePassword();
-                    });
+                UserSession.Ended += OnSessionEnded;
                 await RefreshHealthAsync();
             };
             FormClosed += (sender, e) =>
             {
                 UiKit.Notified -= ShowToast;
+                UserSession.Ended -= OnSessionEnded;
                 UiKit.DataChanged -= RefreshAlerts;
                 clockTimer.Dispose();
                 healthTimer.Dispose();
@@ -364,6 +367,22 @@ namespace DroneMissionManager
                 return;
             userMenu.ItemLinks[1].Item.ImageOptions.SvgImage = AppIcons.Get(AppIcons.Key);
             userMenu.ItemLinks[2].Item.ImageOptions.SvgImage = AppIcons.Get(AppIcons.SignOut);
+        }
+
+        // Oturum veri katmanında sonlandırıldı (hesap devre dışı). Ana pencere kapanır, giriş ekranı açılır.
+        private void OnSessionEnded()
+        {
+            if (IsDisposed || !IsHandleCreated)
+                return;
+            BeginInvoke(() =>
+            {
+                if (IsDisposed || SignedOut)
+                    return;
+                XtraMessageBox.Show(this, UserSession.EndReason ?? "Oturum sonlandırıldı.", "Oturum Kapatıldı",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                SignedOut = true;
+                Close();
+            });
         }
 
         private void ChangePassword()
@@ -641,6 +660,27 @@ namespace DroneMissionManager
             serverHealthy = results[0].IsHealthy;
             assistantHealthy = results[1].IsHealthy;
             UpdateSystemStatus();
+
+            // Hesap başka bir yönetici tarafından devre dışı bırakıldıysa ya da rolü değiştiyse
+            // bunu en geç bir dakika içinde fark et (veri işlemlerinde zaten anında denetlenir).
+            if (serverHealthy == true)
+            {
+                try
+                {
+                    string? role = UserSession.Current?.Role;
+                    await Task.Run(() => UserSession.Revalidate(force: true));
+                    if (!IsDisposed && UserSession.Current != null && UserSession.Current.Role != role)
+                        UiKit.Notify("Rolünüz değişti; yeni yetkiler uygulandı. Menü bir sonraki girişte güncellenir.");
+                }
+                catch (Common.DomainException)
+                {
+                    // Oturum sonlandı: OnSessionEnded pencereyi kapatır.
+                }
+                catch (Exception exception)
+                {
+                    Services.AppLog.Error(exception, "Oturum doğrulanamadı");
+                }
+            }
             connectionBar.Update(results[0]);
             RefreshAlerts();
         }
@@ -774,7 +814,7 @@ namespace DroneMissionManager.Forms
             Graphics g = e.Graphics;
             g.Clear(UiTheme.Navy800);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            Models.User? user = Security.UserSession.Current;
+            Security.SessionUser? user = Security.UserSession.Current;
             if (hot)
             {
                 using System.Drawing.Drawing2D.GraphicsPath back = Drawing.RoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), 8);

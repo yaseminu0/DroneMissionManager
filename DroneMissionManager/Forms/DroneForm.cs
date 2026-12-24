@@ -87,7 +87,7 @@ namespace DroneMissionManager.Forms
         }
 
         // Kartlardaki uçuş sayıları ve günlük oranı kayıtlardan hesaplanır.
-        protected override void LoadChoices()
+        protected override void PrepareChoices()
         {
             DataSnapshot data = new SnapshotService().Load();
             stats = data.Drones.ToDictionary(drone => drone.Id, drone =>
