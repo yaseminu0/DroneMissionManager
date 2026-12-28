@@ -18,15 +18,15 @@ Son kontrol: 29.12.2026 · `[x]` = doğrulandı, `[ ]` = yapılacak
 - [x] Eski sabit yönetici parolası koddan kaldırıldı ve Git geçmişinin tamamından temizlendi (`git fsck` temiz)
 - [x] Testlerdeki parolalar yalnızca test veritabanında kullanılıyor; gerçek hesapların hiçbiri bu değerleri kullanmıyor
 - [x] Bağlantı bilgileri yalnızca ortam değişkenlerinden okunuyor (`DRONE_DB_CONNECTION`, `DRONE_SMTP_*`)
-- [ ] **Karar:** Tüm commit'lerde yazar e-postası kişisel adres. Depo herkese açıksa bu adres görünür hâle gelir
-      (bkz. §6)
+- [x] **Karar verildi:** Yazar e-postası değiştirilmedi (kullanıcının kararı); depo herkese açık olduğu için commit
+      bilgilerinde görünür
 
 ## 3. Git durumu
 
 - [x] `main` (2 commit), `feature/professional-ui`'nin atasıdır; birleştirme çakışmasız ileri sarma (fast-forward) olur
 - [x] Toplam 25 commit; `checkpoint/pre-finalization-2026-12-28` etiketi temizlenmiş commit'i gösterir
-- [ ] Son değişiklikler henüz commit edilmedi (7 değiştirilmiş dosya + seçilecek yeni dosyalar)
-- [ ] `main`, son sürüme ileri sarılmadı
+- [x] Son sürüm commit edildi (`Finalize DroneMissionManager project for submission`)
+- [x] `main`, `feature/professional-ui` ile aynı commit'e ileri sarıldı (yalnızca fast-forward)
 - [ ] GitHub deposu ve `origin` remote'u yok
 
 ## 4. Depoya eklenecek / eklenmeyecek dosyalar
@@ -36,7 +36,7 @@ Eklenecek:
 - [x] `.gitignore`, `DroneMissionManager.slnx`, `README.md`
 - [x] `DroneMissionManager/` (kaynak kod, Migrations, Resources, App.config)
 - [x] `DroneMissionManager.Tests/`
-- [x] `docs/screenshots/`
+- [x] README görselleri `Final_Report/Screenshots/` içinden; eski arayüzü gösteren `docs/screenshots/` depodan kaldırıldı
 - [ ] `Final_Report/` içinden: `DroneMissionManager_Proje_Sonuc_Raporu.docx`, `...pdf`, `Diagrams/`, `Screenshots/`,
       `Ornek_PDF_Ciktilari/` (rapordaki Tablo 5.1 bu klasörün teslimde olduğunu söyler)
 - [ ] `FINAL_SUBMISSION_CHECKLIST.md` (isteğe bağlı)
@@ -58,9 +58,8 @@ Eklenmeyecek:
 - [ ] Rapordaki GitHub bağlantısı yer tutucu; depo açıldıktan sonra eklenip DOCX/PDF yeniden üretilecek
 - [x] README: amaç, özellikler, roller, teknolojiler, kurulum, ortam değişkenleri, veritabanı, raporlar, yapay zekâ,
       mimari/OOP, testler, güvenlik, sınırlamalar
-- [ ] README iyileştirme önerileri (isteğe bağlı): `git clone` adımı; `dotnet ef` için
-      `dotnet tool install --global dotnet-ef`; README'deki ekran görüntüleri 22.12.2026 tarihli
-      (bakım kayıtları ve kontrol listesi ekranları `Final_Report/Screenshots` içinde)
+- [x] README görselleri son arayüzü gösteriyor (`Final_Report/Screenshots`)
+- [ ] İsteğe bağlı README önerileri: `git clone` adımı; `dotnet ef` için `dotnet tool install --global dotnet-ef`
 
 ## 6. Yayından önce verilecek kararlar
 

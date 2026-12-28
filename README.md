@@ -21,17 +21,22 @@ hatalara yol açar. Uygulama bu kuralları veri katmanında uygular ve her önem
 
 ## 2. Ekran Görüntüleri
 
-Görüntüler, örnek verilerle doldurulmuş bir test veritabanından alınmıştır (gerçek kayıtlar değildir).
+Görüntüler, proje raporundaki ekran görüntüleridir (`Final_Report/Screenshots`). Üretim veritabanının bir kopyası
+üzerinde alınmıştır; ekranların boş görünmemesi için kopyaya uygulamanın kendi iş kuralları üzerinden birkaç örnek kayıt
+eklenmiştir (konum veya telemetri verisi eklenmemiştir). Ollama çalışmadığı için yapay zekâ bağlantısı "Bağlantı yok" görünür.
 
 | | |
 |---|---|
-| ![Giriş](docs/screenshots/giris.png) | ![Kontrol Paneli](docs/screenshots/kontrol-paneli.png) |
-| ![İHA Yönetimi](docs/screenshots/iha-yonetimi.png) | ![Görev Yönetimi](docs/screenshots/gorev-yonetimi.png) |
-| ![Görev çakışması](docs/screenshots/gorev-cakismasi.png) | ![Uçuş Kayıtları](docs/screenshots/ucus-kayitlari.png) |
-| ![Uçuş Günlükleri](docs/screenshots/ucus-gunlukleri.png) | ![Bakım Panosu](docs/screenshots/bakim-panosu.png) |
-| ![Raporlar](docs/screenshots/raporlar-analiz.png) | ![Yapay Zekâ Asistanı](docs/screenshots/yapay-zeka-asistani.png) |
-| ![Arama](docs/screenshots/arama.png) | ![Sistem İzleme](docs/screenshots/sistem-izleme.png) |
-| ![Ayarlar](docs/screenshots/ayarlar.png) | ![Kontrol Paneli (açık tema)](docs/screenshots/kontrol-paneli-acik.png) |
+| ![Giriş ekranı](Final_Report/Screenshots/02-giris-ekrani.png) | ![Kontrol Paneli](Final_Report/Screenshots/10-kontrol-paneli.png) |
+| ![İHA Yönetimi](Final_Report/Screenshots/11-iha-yonetimi.png) | ![Görev Yönetimi](Final_Report/Screenshots/12-gorev-yonetimi.png) |
+| ![Uçuş Kayıtları](Final_Report/Screenshots/13-ucus-kayitlari.png) | ![Uçuş öncesi kontrol listesi](Final_Report/Screenshots/13b-ucus-yeni-kayit-kontrol-listesi.png) |
+| ![Uçuş Günlükleri](Final_Report/Screenshots/14-ucus-gunlukleri.png) | ![Bakım Panosu](Final_Report/Screenshots/15-bakim-panosu.png) |
+| ![Bakım Kayıtları](Final_Report/Screenshots/16-bakim-kayitlari.png) | ![Pilotlar](Final_Report/Screenshots/17-pilotlar.png) |
+| ![Yapay Zekâ Asistanı](Final_Report/Screenshots/19-yapay-zeka-asistani.png) | ![Raporlar](Final_Report/Screenshots/20-raporlar.png) |
+| ![Kullanıcı Yönetimi](Final_Report/Screenshots/21-kullanici-yonetimi.png) | ![Denetim Kaydı](Final_Report/Screenshots/22-denetim-kaydi.png) |
+| ![Sistem İzleme](Final_Report/Screenshots/23-sistem-izleme.png) | ![Ayarlar](Final_Report/Screenshots/24-ayarlar.png) |
+
+Proje raporunun tamamı: [`Final_Report/DroneMissionManager_Proje_Sonuc_Raporu.pdf`](Final_Report/DroneMissionManager_Proje_Sonuc_Raporu.pdf)
 
 ## 3. Temel Özellikler
 

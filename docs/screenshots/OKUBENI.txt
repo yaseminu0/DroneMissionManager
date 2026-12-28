@@ -1,2 +1,0 @@
-Bu klasördeki ekran görüntüleri uygulamanın şu anki sürümünden, örnek verilerle
-doldurulmuş bir test veritabanında alınmıştır (gerçek kayıtlar değildir).
