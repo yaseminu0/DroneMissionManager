@@ -27,7 +27,7 @@ Son kontrol: 29.12.2026 · `[x]` = doğrulandı, `[ ]` = yapılacak
 - [x] Toplam 25 commit; `checkpoint/pre-finalization-2026-12-28` etiketi temizlenmiş commit'i gösterir
 - [x] Son sürüm commit edildi (`Finalize DroneMissionManager project for submission`)
 - [x] `main`, `feature/professional-ui` ile aynı commit'e ileri sarıldı (yalnızca fast-forward)
-- [ ] GitHub deposu ve `origin` remote'u yok
+- [x] Herkese açık GitHub deposu ve `origin` remote'u: https://github.com/yaseminu0/DroneMissionManager
 
 ## 4. Depoya eklenecek / eklenmeyecek dosyalar
 
@@ -53,9 +53,9 @@ Eklenmeyecek:
 
 ## 5. Rapor ve README
 
-- [x] `Final_Report` içinde son DOCX ve PDF var (29.12.2026, 59 sayfa, 39 görsel, 12 tablo)
+- [x] `Final_Report` içinde son DOCX ve PDF var (29.12.2026, 59 sayfa, 39 görsel, 12 tablo; kurulum dosyası yok, Bölüm 5.5’te açıklanmıştır)
 - [x] Rapordaki commit kimlikleri güncel; eski parola ve eski commit kimlikleri hiçbir dosyada yok
-- [ ] Rapordaki GitHub bağlantısı yer tutucu; depo açıldıktan sonra eklenip DOCX/PDF yeniden üretilecek
+- [x] Rapordaki GitHub bağlantısı eklendi (Bölüm 5.1 ve 6.7); DOCX/PDF yeniden üretildi
 - [x] README: amaç, özellikler, roller, teknolojiler, kurulum, ortam değişkenleri, veritabanı, raporlar, yapay zekâ,
       mimari/OOP, testler, güvenlik, sınırlamalar
 - [x] README görselleri son arayüzü gösteriyor (`Final_Report/Screenshots`)
@@ -63,15 +63,13 @@ Eklenmeyecek:
 
 ## 6. Yayından önce verilecek kararlar
 
-- [ ] Depo görünürlüğü: özel (private) mi, herkese açık (public) mı?
-- [ ] Yazar e-postası: olduğu gibi mi kalacak, yoksa GitHub'ın `noreply` adresiyle mi değiştirilecek
-      (bu, geçmişin yeniden yazılmasını gerektirir)? GitHub'da *Block command line pushes that expose my email*
-      açıksa gönderim reddedilir.
-- [ ] `Final_Report/` depoya girecek mi (öneri: evet, `REPORT_STATUS.md` hariç)?
+- [x] Depo görünürlüğü: herkese açık (public)
+- [x] Yazar e-postası: olduğu gibi kaldı; Git geçmişi yeniden yazılmadı ve gönderim kabul edildi
+- [x] `Final_Report/` depoya eklendi (`REPORT_STATUS.md` hariç)
 
 ## 7. Yayından sonra
 
 - [ ] GitHub'da README, görseller ve rapor dosyaları açılıyor
 - [ ] Depo başka bir klasöre `git clone` ile indirilip derleniyor
-- [ ] Rapordaki GitHub bağlantısı eklendi, DOCX/PDF yeniden üretildi ve gönderildi
+- [x] Rapordaki GitHub bağlantısı eklendi, DOCX/PDF yeniden üretildi ve gönderildi
 - [ ] Bilgisayardaki yedek klasörü saklanacak mı, silinecek mi karar verildi (eski parolayı içerir; paylaşılmamalı)
