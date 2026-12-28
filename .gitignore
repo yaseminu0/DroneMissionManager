@@ -7,3 +7,10 @@ obj/
 .env
 appsettings*.json
 *.pfx
+# yerel veritabanı, günlük ve yedek dosyaları
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.bak
+*.bundle

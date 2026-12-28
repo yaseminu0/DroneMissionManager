@@ -1,0 +1,98 @@
+erDiagram
+  direction LR
+  Drones |o--o{ Missions : "DroneId (NO ACTION)"
+  Drones ||--o{ Flights : "DroneId (RESTRICT)"
+  Missions |o--o{ Flights : "MissionId (SET NULL)"
+  Flights ||--o{ FlightLogs : "FlightId (CASCADE)"
+  Drones ||--o{ MaintenanceRecords : "DroneId (RESTRICT)"
+  Users |o--o{ Missions : "PilotId (RESTRICT)"
+  Users |o--o{ Flights : "PilotId (RESTRICT)"
+  Users |o--o{ Flights : "PreflightById (RESTRICT)"
+  Users |o--o{ MaintenanceRecords : "TechnicianId (RESTRICT)"
+  Drones {
+    int Id PK
+    text Model
+    text SerialNumber UK
+    double BatteryLevel
+    text Status
+  }
+  Missions {
+    int Id PK
+    text Name
+    text Description
+    text Location
+    timestamp PlannedStartDate
+    timestamp PlannedEndDate
+    text Status
+    text MissionType
+    double Latitude
+    double Longitude
+    int DroneId FK
+    int PilotId FK
+  }
+  Flights {
+    int Id PK
+    timestamptz TakeoffTime
+    timestamptz LandingTime
+    double DurationMinutes
+    text Notes
+    int DroneId FK
+    int MissionId FK
+    int PilotId FK
+    text PreflightChecks
+    timestamptz PreflightCompletedAt
+    int PreflightById FK
+  }
+  FlightLogs {
+    int Id PK
+    timestamptz RecordedAt
+    text EventType
+    text Message
+    double AltitudeMeters
+    double SpeedMps
+    double BatteryPercent
+    double Latitude
+    double Longitude
+    text Source
+    int FlightId FK
+  }
+  Users {
+    int Id PK
+    text Username UK
+    text Email UK
+    text FullName
+    text PasswordHash
+    text Role
+    bool IsActive
+    timestamptz CreatedAt
+    timestamptz LastLoginAt
+    int FailedLoginCount
+    timestamptz LockoutEnd
+    bool MustChangePassword
+  }
+  MaintenanceRecords {
+    int Id PK
+    int DroneId FK
+    text MaintenanceType
+    text Status
+    timestamptz OpenedAt
+    timestamptz CompletedAt
+    int TechnicianId FK
+    text Problem
+    text WorkPerformed
+    text ReplacedParts
+    date NextDueDate
+    double NextDueFlightHours
+    bool Airworthy
+  }
+  AuditLog {
+    bigint Id PK
+    timestamptz At
+    int UserId
+    text Username
+    text Action
+    text Entity
+    int EntityId
+    text Summary
+    bool Succeeded
+  }

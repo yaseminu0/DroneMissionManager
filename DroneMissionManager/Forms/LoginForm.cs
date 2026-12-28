@@ -35,11 +35,14 @@ public sealed class LoginForm : XtraForm
     private bool ready;
     private bool busy;
     private bool adminCreated;
+    private string? initialPassword;
 
     // adminCreated: açılış ekranı ilk yönetici hesabını bu çalıştırmada oluşturduysa true.
-    public LoginForm(bool adminCreated = false)
+    // initialPassword: o hesap için rastgele üretilen parola (ortam değişkeninden alındıysa null).
+    public LoginForm(bool adminCreated = false, string? initialPassword = null)
     {
         this.adminCreated = adminCreated;
+        this.initialPassword = initialPassword;
         Text = "DroneMissionManager — Giriş";
         StartPosition = FormStartPosition.CenterScreen;
         Size = UiKit.Scale(1200, 760);
@@ -110,10 +113,14 @@ public sealed class LoginForm : XtraForm
         try
         {
             // İstisna arka plan görevinin içinde yakalanır; hata ayıklayıcı kodu durdurmaz.
-            (bool created, Exception? failure) = await Task.Run(() =>
+            (bool created, string? generated, Exception? failure) = await Task.Run(() =>
             {
-                try { return (authentication.Prepare(), (Exception?)null); }
-                catch (Exception exception) { return (false, exception); }
+                try
+                {
+                    bool made = authentication.Prepare(out string? password);
+                    return (made, password, (Exception?)null);
+                }
+                catch (Exception exception) { return (false, (string?)null, exception); }
             });
             if (IsDisposed)
                 return;
@@ -124,12 +131,17 @@ public sealed class LoginForm : XtraForm
                 return;
             }
             created |= adminCreated;
+            generated ??= initialPassword;
             adminCreated = false;
+            initialPassword = null;         // parola yalnızca bir kez gösterilir
             scene.ShowStatus(Scene.Link.Ready, "Sistem hazır");
             SetReady(true);
             if (created)
-                ShowNotice("İlk yönetici hesabı oluşturuldu. Kullanıcı adı: admin · parola: " +
-                           AuthenticationService.DefaultPassword + " — girişten sonra parolayı değiştirin.");
+                ShowNotice(generated != null
+                    ? "İlk yönetici hesabı oluşturuldu. Kullanıcı adı: admin · tek seferlik parola: " + generated +
+                      " — bu parola yalnızca şimdi gösterilir; ilk girişte yeni parola belirlemeniz istenecek."
+                    : "İlk yönetici hesabı oluşturuldu. Kullanıcı adı: admin · parola: " +
+                      AuthenticationService.InitialPasswordVariable + " ortam değişkenindeki değer. İlk girişte yeni parola belirlemeniz istenecek.");
         }
         catch (Exception exception)
         {

@@ -1,0 +1,111 @@
+classDiagram
+direction LR
+class IValidatable {
+  <<interface>>
+  +Validate() void
+}
+class EntityBase {
+  <<abstract>>
+  +int Id
+  +uint Version
+  +string DisplayName*
+  +Validate()* void
+}
+class Drone {
+  +string Model
+  +string SerialNumber
+  +double BatteryLevel
+  +string Status
+  +bool IsInMaintenance
+}
+class Mission {
+  +string Name
+  +string Description
+  +string Location
+  +DateTime PlannedStartDate
+  +DateTime PlannedEndDate
+  +string Status
+  +string MissionType
+  +double? Latitude
+  +double? Longitude
+  +int? DroneId
+  +int? PilotId
+  +bool IsOpen
+  +FindConflict(missions) Mission
+}
+class Flight {
+  +DateTime TakeoffTime
+  +DateTime? LandingTime
+  +double DurationMinutes
+  +string Notes
+  +int DroneId
+  +int? MissionId
+  +int? PilotId
+  +string PreflightChecks
+  +DateTime? PreflightCompletedAt
+  +string FlightNumber
+  +CalculateDuration() void
+}
+class FlightLog {
+  +DateTime RecordedAt
+  +string EventType
+  +string Message
+  +double? AltitudeMeters
+  +double? SpeedMps
+  +double? BatteryPercent
+  +double? Latitude
+  +double? Longitude
+  +string Source
+  +int FlightId
+}
+class User {
+  +string Username
+  +string Email
+  +string FullName
+  +string PasswordHash
+  +string Role
+  +bool IsActive
+  +int FailedLoginCount
+  +DateTime? LockoutEnd
+  +bool MustChangePassword
+  +bool CanPilot
+}
+class MaintenanceRecord {
+  +int DroneId
+  +string MaintenanceType
+  +string Status
+  +DateTime OpenedAt
+  +DateTime? CompletedAt
+  +int? TechnicianId
+  +string Problem
+  +string WorkPerformed
+  +string ReplacedParts
+  +DateTime? NextDueDate
+  +double? NextDueFlightHours
+  +bool Airworthy
+}
+class AuditEntry {
+  +long Id
+  +DateTime At
+  +int? UserId
+  +string Username
+  +string Action
+  +string Entity
+  +string Summary
+  +bool Succeeded
+}
+IValidatable <|.. EntityBase
+EntityBase <|-- Drone
+EntityBase <|-- Mission
+EntityBase <|-- Flight
+EntityBase <|-- FlightLog
+EntityBase <|-- User
+EntityBase <|-- MaintenanceRecord
+Drone "0..1" <-- "*" Mission : atanan İHA
+User "0..1" <-- "*" Mission : pilot
+Drone "1" <-- "*" Flight : uçan İHA
+Mission "0..1" <-- "*" Flight : görev
+User "0..1" <-- "*" Flight : pilot
+Flight "1" *-- "*" FlightLog : günlükler
+Drone "1" <-- "*" MaintenanceRecord : bakım
+User "0..1" <-- "*" MaintenanceRecord : teknisyen

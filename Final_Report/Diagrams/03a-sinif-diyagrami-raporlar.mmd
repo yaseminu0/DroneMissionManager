@@ -1,0 +1,33 @@
+classDiagram
+direction TB
+class Report {
+  <<abstract>>
+  +string Title*
+  +ColumnSpecs*
+  +BuildRows(data)* IList
+  +BuildFacts(data) List~ReportFact~
+  +All()$ List~Report~
+}
+class PrintableReport {
+  +PrintableReport(report, data)
+  +ExportToPdf(path)
+}
+class DroneInventoryReport
+class FleetReadinessReport
+class MissionStatusReport
+class FlightHistoryReport
+class FlightDurationReport
+class PilotReport
+class FlightLogReport
+class MaintenanceReport
+class UserActivityReport
+Report <|-- DroneInventoryReport
+Report <|-- FleetReadinessReport
+Report <|-- MissionStatusReport
+Report <|-- FlightHistoryReport
+Report <|-- FlightDurationReport
+Report <|-- PilotReport
+Report <|-- FlightLogReport
+Report <|-- MaintenanceReport
+Report <|-- UserActivityReport
+PrintableReport --> Report : biçimlendirir

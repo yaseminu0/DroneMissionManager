@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  actor K as Kullanıcı
+  participant L as LoginForm
+  participant A as AuthenticationService
+  participant DB as AppDbContext / PostgreSQL
+  participant H as PasswordHasher
+  participant U as UserSession
+  participant AU as AuditService
+  K->>L: Kullanıcı adı / e-posta ve parola
+  L->>A: TrySignIn(login, password) [arka plan iş parçacığı]
+  A->>DB: Kullanıcıyı ad veya e-posta ile bul
+  alt Hesap kilitli (LockoutEnd ileride)
+    A-->>L: Kilit mesajı
+  else Parola hatalı
+    A->>H: Verify(password, hash)
+    A->>DB: FailedLoginCount++ (5. denemede 5 dk kilit)
+    A->>AU: Write("SignInFailed")
+    A-->>L: Hatalı giriş mesajı
+  else Doğru parola ve aktif hesap
+    A->>DB: Sayaçları sıfırla, LastLoginAt
+    A->>U: Start(user)
+    A->>AU: Write("SignIn")
+    A-->>L: Başarılı
+    opt MustChangePassword
+      L->>K: Zorunlu parola değiştirme penceresi
+    end
+    L->>K: Ana pencere (Form1)
+  end

@@ -1,0 +1,30 @@
+sequenceDiagram
+  autonumber
+  actor P as Operatör
+  participant F as FlightForm
+  participant R as FlightRepository
+  participant S as UserSession
+  participant DB as AppDbContext / PostgreSQL
+  participant AU as AuditService
+  P->>F: Alanları ve kontrol listesini doldurur, Ekle / Kaydet
+  F->>F: ReadInputs() ve Validate()
+  F->>R: Add(flight)
+  R->>S: DemandEdit(Flights)
+  S->>DB: Hesabı yeniden doğrula (aktif mi, rolü ne?)
+  DB-->>S: Kullanıcı kaydı
+  alt Yetki yok veya hesap devre dışı
+    S->>AU: Write("Denied")
+    S-->>F: BusinessRuleException
+    F-->>P: Hata mesajı (formdaki veriler korunur)
+  else Yetkili
+    R->>DB: Serializable işlem başlat
+    R->>R: EnsureCanSave - elverişlilik, pilot, kontrol listesi, görev penceresi, çakışma
+    R->>R: BeforeSave - süre hesabı
+    R->>DB: INSERT Flights
+    R->>R: AfterSave - görev Devam Ediyor, İHA Görevde
+    R->>AU: Add(db, "Create", ...) aynı işlemde
+    R->>DB: COMMIT
+    R-->>F: Başarılı
+    F->>F: Reload() - liste arka planda yenilenir
+    F-->>P: Bildirim: kayıt eklendi
+  end

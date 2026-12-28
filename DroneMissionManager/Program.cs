@@ -42,20 +42,23 @@ namespace DroneMissionManager
             // Açılış sırası: açılış ekranı (gerçek denetimler) → giriş → Kontrol Paneli.
             // Kullanıcı oturumu kapatırsa yalnızca giriş ekranı yeniden açılır.
             bool adminCreated;
+            string? initialPassword;
             using (Forms.StartupForm startup = new())
             {
                 startup.ShowDialog();
                 adminCreated = startup.AdminCreated;
+                initialPassword = startup.InitialPassword;
             }
 
             while (true)
             {
-                using (Forms.LoginForm login = new(adminCreated))
+                using (Forms.LoginForm login = new(adminCreated, initialPassword))
                 {
                     if (login.ShowDialog() != DialogResult.OK)
                         return;
                 }
                 adminCreated = false;
+                initialPassword = null;
 
                 // Varsayılan ya da yönetici tarafından verilen parolayla giren kullanıcı, kendi
                 // parolasını belirlemeden ana pencereye geçemez. Vazgeçerse giriş ekranına döner.

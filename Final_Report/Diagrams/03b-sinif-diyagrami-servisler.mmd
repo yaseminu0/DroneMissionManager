@@ -1,0 +1,45 @@
+classDiagram
+direction LR
+class SnapshotService {
+  +Load() DataSnapshot
+}
+class DataSnapshot {
+  +Drones
+  +Missions
+  +Flights
+  +Logs
+  +Maintenance
+  +ReadinessOf(drone) Readiness
+}
+class FleetRules {
+  <<static>>
+  +Evaluate(drone, records, hours, now) Readiness
+}
+class MissionWorkflow {
+  <<static>>
+  +CanMove(from, to) bool
+}
+class IAssistantService {
+  <<interface>>
+  +GetAnswerAsync(question, context, token) Task~string~
+}
+class AiAssistantService
+class AssistantContextService {
+  +BuildContext(data) string
+  +Clean(value, max)$ string
+}
+class VerifiedAnswerService {
+  +TryAnswer(text, data, out answer) bool
+}
+class IQuestionAnswerer {
+  <<interface>>
+  +CanAnswer(question) bool
+  +Answer(question, data) string
+}
+SnapshotService --> DataSnapshot : üretir
+DataSnapshot ..> FleetRules
+IAssistantService <|.. AiAssistantService
+VerifiedAnswerService o-- IQuestionAnswerer
+VerifiedAnswerService ..> DataSnapshot
+AssistantContextService ..> DataSnapshot
+AiAssistantService ..> AssistantContextService

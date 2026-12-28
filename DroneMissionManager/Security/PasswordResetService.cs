@@ -271,12 +271,6 @@ public sealed class PasswordResetService
             User? user = db.Users.Find(session.UserId);
             if (user == null || !user.IsActive || user.Email != session.Email)
                 return ResetResult.NewCodeNeeded("Hesap bulunamadı veya devre dışı. Yöneticinize başvurun.");
-            if (newPassword == AuthenticationService.DefaultPassword)
-            {
-                lock (Gate)
-                    Sessions[key] = session;     // kural hatası oturumu tüketmez
-                return ResetResult.Fail("Varsayılan parola kullanılamaz. Yeni bir parola belirleyin.");
-            }
             user.PasswordHash = PasswordHasher.Hash(newPassword!);
             user.MustChangePassword = false;
             AuthenticationService.ClearFailures(db, user.Id);       // hesabın giriş kilidi kalkar

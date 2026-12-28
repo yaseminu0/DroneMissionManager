@@ -1,4 +1,4 @@
-using DroneMissionManager.Common;
+﻿using DroneMissionManager.Common;
 using DroneMissionManager.Data;
 using DroneMissionManager.Models;
 using DroneMissionManager.Repositories;
@@ -35,6 +35,7 @@ internal static class Program
         Console.WriteLine($"Test veritabanı hazır: {new NpgsqlConnectionStringBuilder(connection).Database}");
 
         Run("Kimlik doğrulama", Authentication);
+        Run("Parola sıfırlama (e-posta kodu)", PasswordReset);
         Run("Yetkilendirme ve oturum", Authorization);
         Run("Parola özeti ve kullanıcı güncelleme", UserData);
         Run("Eşzamanlılık ve denetim kaydı", ConcurrencyAndAudit);
@@ -172,18 +173,58 @@ internal static class Program
     private static void Authentication()
     {
         AuthenticationService auth = new();
-        Ok(auth.Prepare(), "ilk çalıştırmada yönetici hesabı oluşturulur");
-        SignInResult first = auth.TrySignIn("admin", AuthenticationService.DefaultPassword);
-        Ok(first.Succeeded && UserSession.MustChangePassword, "varsayılan parolayla giriş → parola değişikliği zorunlu");
+
+        // İlk yönetici: parola kodda yok. Önce ortam değişkeni yolu, sonra rastgele parola yolu.
+        string variable = AuthenticationService.InitialPasswordVariable;
+        string? savedVariable = Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, "zayif");
+            Throws<InputValidationException>(() => auth.Prepare(), variable, "ortam değişkenindeki zayıf ilk parola reddedilir");
+            using (AppDbContext db = new())
+                Ok(!db.Users.Any(), "zayıf ilk parolada hesap oluşturulmaz");
+
+            const string configured = "Kurulum#Parola2026";
+            Environment.SetEnvironmentVariable(variable, configured);
+            Ok(auth.Prepare(out string? notShown) && notShown == null, "ilk parola ortam değişkeninden alınır ve ekranda gösterilmez");
+            Ok(auth.TrySignIn("admin", configured).Succeeded && UserSession.MustChangePassword, "ortam değişkenindeki parolayla giriş → değişiklik zorunlu");
+            UserSession.End();
+            using (AppDbContext db = new())
+            {
+                User admin = db.Users.Single(u => u.Username == "admin");
+                Ok(admin.PasswordHash.StartsWith("PBKDF2$") && !admin.PasswordHash.Contains(configured), "ilk parola düz metin değil, PBKDF2 özeti olarak saklanır");
+                db.Users.Remove(admin);         // rastgele parola yolunu boş veritabanında denemek için
+                db.SaveChanges();
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, savedVariable);
+        }
+        Environment.SetEnvironmentVariable(variable, null);
+
+        Ok(auth.Prepare(out string? generated) && generated != null, "ortam değişkeni yoksa rastgele ilk parola üretilir");
+        string initial = generated ?? "";
+        Ok(PasswordPolicy.FirstProblem(initial, initial) == null && initial.Length == AuthenticationService.InitialPasswordLength,
+            "üretilen ilk parola parola kurallarını karşılar");
+        Ok(!auth.Prepare(out string? again) && again == null, "yönetici varken yeni hesap ve parola üretilmez");
+        HashSet<string> samples = Enumerable.Range(0, 50).Select(_ => AuthenticationService.GenerateInitialPassword()).ToHashSet();
+        Ok(samples.Count == 50 && samples.All(p => PasswordPolicy.FirstProblem(p, p) == null && !p.Any("0O1lI".Contains)),
+            "rastgele parolalar benzersiz, kurala uygun ve karıştırılabilen karakter içermez");
+        SignInResult first = auth.TrySignIn("admin", initial);
+        Ok(first.Succeeded && UserSession.MustChangePassword, "ilk parolayla giriş → parola değişikliği zorunlu");
         Ok(!UserSession.CanEdit(AppArea.Drones), "parola değişmeden kayıt yetkisi yok");
         Rule(() => new DroneRepository().Add(new Drone("X", "SN-BLOCK", 50)), "parolanızı değiştirmelisiniz", "zorunlu değişiklik öncesi kayıt reddedilir (servis katmanı)");
-        Rule(() => auth.ChangePassword(AuthenticationService.DefaultPassword, "kisa1A!", "kisa1A!"), "parola kuralı", "zayıf parola reddedilir");
-        Rule(() => auth.ChangePassword(AuthenticationService.DefaultPassword, "Guclu#Parola2026", "Guclu#Parola2027"), "tutmuyor", "tekrar eşleşmezse reddedilir");
+        Rule(() => auth.ChangePassword(initial, "kisa1A!", "kisa1A!"), "parola kuralı", "zayıf parola reddedilir");
+        Rule(() => auth.ChangePassword(initial, "Guclu#Parola2026", "Guclu#Parola2027"), "tutmuyor", "tekrar eşleşmezse reddedilir");
         Rule(() => auth.ChangePassword("yanlis", StrongPassword, StrongPassword), "Mevcut parola hatalı", "mevcut parola yanlışsa reddedilir");
-        auth.ChangePassword(AuthenticationService.DefaultPassword, StrongPassword, StrongPassword);
+        Rule(() => auth.ChangePassword(initial, initial, initial), "farklı olmalıdır", "ilk parola yeni parola olarak yeniden kullanılamaz");
+        auth.ChangePassword(initial, StrongPassword, StrongPassword);
         Ok(!UserSession.MustChangePassword && UserSession.CanEdit(AppArea.Drones), "güçlü parola kaydedilince yetkiler açılır");
         using (AppDbContext db = new())
             Ok(!db.Users.First(u => u.Username == "admin").MustChangePassword, "zorunluluk veritabanında da kalkar");
+        UserSession.End();
+        Ok(!auth.TrySignIn("admin", initial).Succeeded, "değişiklikten sonra ilk parola geçersizdir");
         UserSession.End();
 
         // Hesap bazlı kilit
@@ -214,6 +255,81 @@ internal static class Program
         User disabled = NewUser(User.Operator, active: false);
         Ok(auth.TrySignIn(disabled.Username, StrongPassword).Error!.Contains("devre dışı"), "devre dışı hesap giriş yapamaz");
         Ok(!PasswordHasher.Verify("x", "PBKDF2$1000$bozuk!!$bozuk!!"), "bozuk parola özeti istisna değil red üretir");
+    }
+
+    // Gerçek e-posta gönderilmez: kod sahte göndericide yakalanır, süreler elle ilerletilen saatle denenir.
+    private sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class CapturingSender(bool configured = true) : IResetCodeSender
+    {
+        public bool IsConfigured => configured;
+        public string? LastCode { get; private set; }
+        public int Sent { get; private set; }
+        public void Send(string email, string fullName, string code) { LastCode = code; Sent++; }
+    }
+
+    private static void PasswordReset()
+    {
+        ManualClock clock = new();
+        CapturingSender sender = new();
+        PasswordResetService reset = new(clock, sender);
+        User user = NewUser(User.Operator);
+        string email = user.Email;
+
+        Ok(!new PasswordResetService(clock, new CapturingSender(configured: false)).RequestCode(email).Succeeded,
+            "SMTP tanımlı değilse kod gönderilmez");
+        Ok(!reset.RequestCode("gecersiz-adres").Succeeded, "geçersiz e-posta biçimi reddedilir");
+        Ok(reset.RequestCode("kayitsiz@test.example").Message == PasswordResetService.UnknownEmailMessage && sender.Sent == 0,
+            "kayıtlı olmayan adrese kod gönderilmez");
+        User passive = NewUser(User.Operator, active: false);
+        Ok(reset.RequestCode(passive.Email).Message == PasswordResetService.InactiveAccountMessage && sender.Sent == 0,
+            "pasif hesaba kod gönderilmez");
+
+        ResetResult sent = reset.RequestCode(email);
+        string code = sender.LastCode ?? "";
+        Ok(sent.Succeeded && sender.Sent == 1 && code.Length == PasswordResetService.CodeLength && code.All(char.IsAsciiDigit),
+            "kayıtlı ve etkin hesaba 6 haneli kod gönderilir");
+        Ok(sent.MaskedEmail != null && !sent.MaskedEmail.Contains(email.Split('@')[0]), "ekranda e-posta adresi maskeli görünür");
+        Ok(!reset.RequestCode(email).Succeeded && sender.Sent == 1, "120 saniye dolmadan yeni kod gönderilmez");
+
+        string wrong = code == "000000" ? "111111" : "000000";
+        ResetResult miss = reset.VerifyCode(email, wrong);
+        Ok(!miss.Succeeded && miss.Message.Contains("Kalan deneme"), "hatalı kod reddedilir, kalan hak bildirilir");
+        ResetResult verified = reset.VerifyCode(email, code);
+        Ok(verified.Succeeded && verified.SessionToken != null, "doğru kod doğrulama oturumu açar");
+        Ok(!reset.VerifyCode(email, code).Succeeded, "kod tek kullanımlıktır");
+
+        ResetResult weak = reset.ResetPassword(verified.SessionToken, "kisa1A!", "kisa1A!");
+        Ok(!weak.Succeeded && !weak.RequiresNewCode, "zayıf yeni parola reddedilir, oturum korunur");
+        const string newPassword = "Yeni#Parola2027x";
+        Ok(reset.ResetPassword(verified.SessionToken, newPassword, newPassword).Succeeded, "geçerli oturumla parola sıfırlanır");
+        Ok(reset.ResetPassword(verified.SessionToken, newPassword, newPassword).RequiresNewCode, "aynı oturum ikinci kez kullanılamaz");
+        AuthenticationService auth = new();
+        Ok(!auth.TrySignIn(user.Username, StrongPassword).Succeeded, "eski parola artık geçersiz");
+        Ok(auth.TrySignIn(user.Username, newPassword).Succeeded && !UserSession.MustChangePassword, "yeni parolayla giriş yapılır");
+        UserSession.End();
+        using (AppDbContext db = new())
+            Ok(db.AuditLog.Any(a => a.Action == "PasswordReset" && a.EntityId == user.Id), "sıfırlama denetim kaydına yazılır");
+
+        // Süre ve deneme sınırları
+        User other = NewUser(User.Technician);
+        Ok(reset.RequestCode(other.Email).Succeeded, "ikinci hesap için kod gönderilir");
+        string otherCode = sender.LastCode!;
+        string bad = otherCode == "000000" ? "111111" : "000000";
+        ResetResult last = ResetResult.Fail("");
+        for (int i = 0; i < PasswordResetService.MaximumAttempts; i++)
+            last = reset.VerifyCode(other.Email, bad);
+        Ok(last.RequiresNewCode && !reset.VerifyCode(other.Email, otherCode).Succeeded, "5 hatalı denemede kod iptal edilir");
+
+        clock.Now += PasswordResetService.ResendDelay;
+        Ok(reset.RequestCode(other.Email).Succeeded, "bekleme süresi dolunca yeni kod istenebilir");
+        string late = sender.LastCode!;
+        clock.Now += PasswordResetService.CodeLifetime;
+        Ok(reset.VerifyCode(other.Email, late).RequiresNewCode, "10 dakikası dolan kod kabul edilmez");
     }
 
     private static void Authorization()

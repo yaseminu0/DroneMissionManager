@@ -35,6 +35,9 @@ public sealed class StartupForm : Form
     // İlk yönetici hesabı bu açılışta oluşturulduysa giriş ekranı bunu bildirir.
     public bool AdminCreated { get; private set; }
 
+    // Rastgele üretilen ilk parola (yalnızca bellekte; giriş ekranında bir kez gösterilir).
+    public string? InitialPassword { get; private set; }
+
     public StartupForm()
     {
         FormBorderStyle = FormBorderStyle.None;
@@ -87,12 +90,17 @@ public sealed class StartupForm : Form
 
         if (database.IsHealthy)
         {
-            (bool created, Exception? failure) = await Task.Run(() =>
+            (bool created, string? password, Exception? failure) = await Task.Run(() =>
             {
-                try { return (new AuthenticationService().Prepare(), (Exception?)null); }
-                catch (Exception exception) { return (false, exception); }
+                try
+                {
+                    bool made = new AuthenticationService().Prepare(out string? generated);
+                    return (made, generated, (Exception?)null);
+                }
+                catch (Exception exception) { return (false, (string?)null, exception); }
             });
             AdminCreated = created;
+            InitialPassword = password;
             if (failure != null)
                 Warn("Veriler hazırlanamadı; giriş ekranında yeniden denenecek.");
         }

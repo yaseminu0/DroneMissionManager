@@ -1,0 +1,16 @@
+flowchart TD
+  S((Başla)) --> A[Görev oluştur - durum: Planlandı]
+  A --> B{İHA ve pilot atandı mı?}
+  B -- Hayır --> A2[Görev Planlandı olarak kalır]
+  A2 --> Z1((Bekle))
+  B -- Evet --> C{İHA uçuşa elverişli mi?<br/>bakım kaydı, durum, sonraki bakım}
+  C -- Hayır --> R[Kayıt reddedilir, gerekçe gösterilir]
+  C -- Evet --> D{Aynı İHA veya pilot için<br/>çakışan açık görev var mı?}
+  D -- Evet --> R
+  R --> B
+  D -- Hayır --> E[Görev Onaylandı]
+  E --> F{İptal mi?}
+  F -- Evet --> X[Görev İptal Edildi]
+  F -- Hayır --> G[Uçuş planlamaya geç]
+  X --> Z((Bitir))
+  G --> Z

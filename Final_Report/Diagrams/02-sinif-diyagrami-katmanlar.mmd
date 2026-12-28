@@ -1,0 +1,89 @@
+classDiagram
+direction LR
+class IRepository~T~ {
+  <<interface>>
+  +GetAll() List~T~
+  +Add(T) void
+  +Update(T) void
+  +Delete(int) void
+}
+class RepositoryBase~T~ {
+  <<abstract>>
+  #Area AppArea*
+  #Query(db)* IQueryable~T~
+  #CopyValues(source, target)*
+  #EnsureCanSave(db, e, previous)
+  #BeforeSave(db, e, previous)
+  #AfterSave(db, e, previous)
+  #EnsureCanDelete(db, e)
+  +Get(int) T
+}
+class DroneRepository
+class MissionRepository
+class FlightRepository
+class FlightLogRepository {
+  +AddRange(logs) int
+}
+class UserRepository {
+  +Unlock(userId) void
+}
+class MaintenanceRepository
+class CrudForm~TEntity,TRow~ {
+  <<abstract>>
+  #ReadInputs()* TEntity
+  #ShowInputs(entity)*
+  #ToRow(entity)* TRow
+  #Describe(entity)* RecordDetail
+  #PrepareChoices()
+  #LoadChoices()
+  #Reload(selectId) void
+}
+class DroneForm
+class MissionForm
+class FlightForm
+class FlightLogForm
+class UserForm
+class MaintenanceRecordForm
+class UserSession {
+  <<static>>
+  +SessionUser Current
+  +CanView(area) bool
+  +CanEdit(area) bool
+  +DemandEdit(area) void
+  +Revalidate(force) void
+}
+class AccessPolicy {
+  <<static>>
+  +CanView(role, area) bool
+  +CanEdit(role, area) bool
+  +CanDelete(role, area) bool
+}
+class AuditService {
+  <<static>>
+  +Add(db, action, entity, ...) void
+  +Write(action, entity, ...) void
+}
+class AuthenticationService {
+  +Prepare() bool
+  +TrySignIn(login, password) SignInResult
+  +ChangePassword(current, next, confirm) void
+}
+IRepository~T~ <|.. RepositoryBase~T~
+RepositoryBase~T~ <|-- DroneRepository
+RepositoryBase~T~ <|-- MissionRepository
+RepositoryBase~T~ <|-- FlightRepository
+RepositoryBase~T~ <|-- FlightLogRepository
+RepositoryBase~T~ <|-- UserRepository
+RepositoryBase~T~ <|-- MaintenanceRepository
+CrudForm~TEntity,TRow~ <|-- DroneForm
+CrudForm~TEntity,TRow~ <|-- MissionForm
+CrudForm~TEntity,TRow~ <|-- FlightForm
+CrudForm~TEntity,TRow~ <|-- FlightLogForm
+CrudForm~TEntity,TRow~ <|-- UserForm
+CrudForm~TEntity,TRow~ <|-- MaintenanceRecordForm
+CrudForm~TEntity,TRow~ o-- IRepository~T~ : kullanır
+RepositoryBase~T~ ..> UserSession : yetki denetimi
+RepositoryBase~T~ ..> AuditService : denetim kaydı
+UserSession ..> AccessPolicy
+AuthenticationService ..> UserSession
+AuthenticationService ..> AuditService

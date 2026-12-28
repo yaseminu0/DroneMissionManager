@@ -1,0 +1,21 @@
+flowchart LR
+  U([Kullanıcı])
+  F[AiAssistantForm]
+  SS[SnapshotService]
+  REP[Repository sınıfları]
+  V[VerifiedAnswerService]
+  C[AssistantContextService]
+  AI[AiAssistantService]
+  OL[(Ollama - qwen2.5:3b\nlocalhost)]
+  U -- "1: soru" --> F
+  F -- "2: Load()" --> SS
+  SS -- "2.1: GetAll() - yetki denetimiyle" --> REP
+  F -- "3: TryAnswer(soru, veri)" --> V
+  V -- "3.1 [kalıp tanındı]: veritabanından hesaplanan yanıt" --> F
+  F -- "4 [tanınmadı]: BuildContext(veri)" --> C
+  C -- "4.1: özetler + temizlenmiş metin" --> F
+  F -- "5: GetAnswerAsync(soru, bağlam, iptal)" --> AI
+  AI -- "5.1: POST /api/chat - 120 sn zaman aşımı" --> OL
+  OL -- "5.2: yorum metni" --> AI
+  AI -- "6: yanıt" --> F
+  F -- "7: yanıt + kaynak etiketi" --> U

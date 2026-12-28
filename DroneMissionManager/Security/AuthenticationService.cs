@@ -2,6 +2,7 @@ using DroneMissionManager.Common;
 using DroneMissionManager.Data;
 using DroneMissionManager.Models;
 using DroneMissionManager.Services;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 
 namespace DroneMissionManager.Security;
@@ -11,9 +12,12 @@ public sealed class AuthenticationService
 {
     public const string DefaultUsername = "admin";
 
-    // Yalnızca ilk kurulumdaki ilk giriş içindir. Bu parolayla giren kullanıcı, yeni bir parola
-    // belirlemeden uygulamaya geçemez (LoginForm → ChangePasswordDialog zorunlu modu).
-    public const string DefaultPassword = "[REDACTED]";
+    // İlk yönetici parolası kodda tutulmaz. İlk kurulumda bu ortam değişkeni tanımlıysa onun değeri
+    // kullanılır; tanımlı değilse güvenli rastgele bir parola üretilir ve yalnızca bir kez giriş
+    // ekranında gösterilir. Her iki durumda da hesap MustChangePassword = true ile açılır; kullanıcı
+    // yeni parola belirlemeden uygulamaya geçemez (LoginForm → ChangePasswordDialog zorunlu modu).
+    public const string InitialPasswordVariable = "DRONE_ADMIN_INITIAL_PASSWORD";
+    public const int InitialPasswordLength = 14;
 
     public const int MaximumFailures = 5;
     public static readonly TimeSpan LockDuration = TimeSpan.FromMinutes(5);
@@ -36,24 +40,58 @@ public sealed class AuthenticationService
 
     // Tablolar eksikse oluşturur; hiç kullanıcı yoksa ilk yöneticiyi ekler.
     // İlk yönetici bu çağrıda oluşturulduysa true döner.
-    public bool Prepare()
+    public bool Prepare() => Prepare(out _);
+
+    // generatedPassword: parola rastgele üretildiyse, kullanıcıya bir kez gösterilmek üzere döner.
+    // Ortam değişkeninden alındıysa veya yönetici zaten varsa null'dır. Parola hiçbir günlüğe,
+    // denetim kaydına veya hata iletisine yazılmaz; veritabanına yalnızca PBKDF2 özeti kaydedilir.
+    public bool Prepare(out string? generatedPassword)
     {
+        generatedPassword = null;
         using AppDbContext db = new();
         if (db.Database.GetPendingMigrations().Any())
             db.Database.Migrate();
         if (db.Users.Any())
             return false;
+
+        string? configured = Environment.GetEnvironmentVariable(InitialPasswordVariable);
+        bool fromEnvironment = !string.IsNullOrEmpty(configured);
+        if (fromEnvironment && PasswordPolicy.FirstProblem(configured, configured) != null)
+            throw new InputValidationException(
+                $"{InitialPasswordVariable} ortam değişkenindeki parola, parola kurallarını karşılamıyor ({PasswordPolicy.ShortHint}).");
+        string password = fromEnvironment ? configured! : GenerateInitialPassword();
+
         db.Users.Add(new User
         {
             Username = DefaultUsername,
             FullName = "Sistem Yöneticisi",
             Email = "admin@dronemission.local",
             Role = User.Admin,
-            PasswordHash = PasswordHasher.Hash(DefaultPassword),
+            PasswordHash = PasswordHasher.Hash(password),
             MustChangePassword = true
         });
         db.SaveChanges();
+        if (!fromEnvironment)
+            generatedPassword = password;
         return true;
+    }
+
+    // Parola kurallarını (PasswordPolicy) karşılayan, kriptografik olarak güvenli rastgele parola.
+    // Karıştırılabilen karakterler (0/O, 1/l/I) kullanılmaz; ekrandan okunup yazılması kolaydır.
+    public static string GenerateInitialPassword()
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnopqrstuvwxyz";
+        const string digits = "23456789";
+        const string symbols = "!@#$%*?-+=";
+        char[] chars = new char[InitialPasswordLength];
+        chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];
+        chars[1] = lower[RandomNumberGenerator.GetInt32(lower.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        chars[3] = symbols[RandomNumberGenerator.GetInt32(symbols.Length)];
+        RandomNumberGenerator.GetItems<char>(upper + lower + digits + symbols, chars.AsSpan(4));
+        RandomNumberGenerator.Shuffle(chars.AsSpan());
+        return new string(chars);
     }
 
     // Beklenen hatalar (yanlış parola, kilit, kapalı hesap) istisna değil sonuç olarak döner.
@@ -106,7 +144,8 @@ public sealed class AuthenticationService
             user.LockoutEnd = null;
             user.LastLoginAt = DateTime.UtcNow;
             db.SaveChanges();
-            UserSession.Start(user, password == DefaultPassword);
+            // Zorunlu parola değişikliği veritabanındaki MustChangePassword bayrağından gelir.
+            UserSession.Start(user, usesDefaultPassword: false);
             AuditService.Write("SignIn", "User", user.Id, UserSession.MustChangePassword ? "Giriş (parola değişikliği zorunlu)" : "Giriş",
                 userId: user.Id, username: user.Username);
             return SignInResult.Ok(user);
@@ -168,8 +207,6 @@ public sealed class AuthenticationService
     public void ChangePassword(string current, string next, string confirmation)
     {
         PasswordPolicy.Ensure(next, confirmation);
-        if (next == DefaultPassword)
-            throw new InputValidationException("Varsayılan parola yeniden kullanılamaz. Yeni bir parola belirleyin.");
         using AppDbContext db = new();
         User user = db.Users.Find(UserSession.Current?.Id ?? 0)
             ?? throw new BusinessRuleException("Oturum bulunamadı. Yeniden giriş yapın.");

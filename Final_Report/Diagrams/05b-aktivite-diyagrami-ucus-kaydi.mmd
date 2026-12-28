@@ -1,0 +1,15 @@
+flowchart TD
+  S((Başla)) --> F[Onaylı veya devam eden görev için uçuş kaydı aç]
+  F --> G{Zorunlu uçuş öncesi<br/>kontrol maddeleri işaretli mi?}
+  G -- Hayır --> G2[Uçuş kaydedilemez, eksik maddeler gösterilir]
+  G2 --> F
+  G -- Evet --> H{Kalkış görev penceresinde mi,<br/>İHA görevdekiyle aynı mı,<br/>çakışan uçuş yok mu?}
+  H -- Hayır --> G2
+  H -- Evet --> I[Uçuş kaydedilir<br/>Görev: Devam Ediyor, İHA: Görevde]
+  I --> J[Uçuş günlükleri girilir veya CSV içe aktarılır]
+  J --> K[İniş zamanı girilir, süre kodda hesaplanır]
+  K --> L{Görevde havada uçuş kaldı mı?}
+  L -- Evet --> J
+  L -- Hayır --> M[Görev Tamamlandı olarak işaretlenir]
+  M --> N[İHA başka açık görev yoksa Müsait olur]
+  N --> Z((Bitir))
